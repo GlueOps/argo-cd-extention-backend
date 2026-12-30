@@ -460,33 +460,32 @@ function buildGrafanaAppUrl(pluginId, view, params) {
   return `${GRAFANA_BASE_URL}/a/${pluginId}/${view}${query ? `?${query}` : ''}`;
 }
 
-// Logs: Grafana Logs Drilldown when the Loki datasource UID is configured, else the
+// Workload types that run to completion. They only get a Logs link: the metrics, traces and dashboard pages have
+// nothing useful for them.
+const BATCH_TYPES = new Set(['cronjob', 'job', 'scaledjob']);
+
+// The name the collector gives a workload's logs (Loki label service_name). It cuts the time off the end of Job names;
+// keep the pattern equal to transform/service_name in GlueOps/otel-resources-helm.
+function logServiceName(workloadName, workloadType) {
+  const name = stripFilterDelimiter(workloadName);
+  return workloadType === 'job' ? name.replace(/-(2[6-9]|3[0-9])[0-9]{6}([0-9]{2})?$/, '') : name;
+}
+
+// Logs: the log lines of this workload in Grafana Logs Drilldown when the Loki datasource UID is configured, else the
 // classic workload-logs dashboard.
-//
-// Keyed on `k8s_container_name`. The URL schema mirrors what Logs Drilldown (2.3.0)
-// itself produces: the actual filter goes in the adhoc `var-filters` variable
-// (`<label>|<op>|<value>`), while `var-primary_label` only selects WHICH label the
-// view explores by (any value, hence `=~|.+`). Putting the filter in `primary_label`
-// -- as an earlier version did -- leaves the plugin with no applied filter.
-function buildGrafanaLogsUrl(workloadName) {
+function buildGrafanaLogsUrl(namespace, workloadName, workloadType) {
   if (!workloadName) return '';
   if (GRAFANA_LOKI_DS_UID) {
-    return buildGrafanaAppUrl('grafana-lokiexplore-app', 'explore', {
-      patterns: '[]',
-      from: 'now-15m',
+    const service = logServiceName(workloadName, workloadType);
+    const filters = [`service_name|=|${service}`];
+    if (namespace) filters.push(`k8s_namespace_name|=|${stripFilterDelimiter(namespace)}`);
+    return buildGrafanaAppUrl('grafana-lokiexplore-app', `explore/service/${encodeURIComponent(service)}/logs`, {
+      // Batch workloads may have run days ago.
+      from: BATCH_TYPES.has(workloadType) ? 'now-7d' : 'now-1h',
       to: 'now',
       timezone: 'browser',
       'var-ds': GRAFANA_LOKI_DS_UID,
-      'var-filters': `k8s_container_name|=|${stripFilterDelimiter(workloadName)}`,
-      'var-fields': '',
-      'var-levels': '',
-      'var-metadata': '',
-      'var-all-fields': '',
-      'var-patterns': '',
-      'var-lineFilterV2': '',
-      'var-lineFilters': '',
-      'var-primary_label': 'k8s_container_name|=~|.+',
-      'var-filters_replica': ''
+      'var-filters': filters
     });
   }
   return buildGrafanaDashboardUrl(GRAFANA_LOGS_DASHBOARD, {
@@ -650,7 +649,7 @@ function buildPlatformDashboardLinks(namespace, workloadName, podName) {
 }
 
 // Collapse links that resolve to the identical URL, keeping the first. Two workloads
-// with the same name in different namespaces (logs are keyed on name only) or a
+// with the same name in different namespaces (traces are keyed on name only) or a
 // namespace-scoped dashboard emitted once per workload would otherwise produce
 // byte-identical duplicate dropdown entries. Matches the vault-secrets category,
 // which already dedupes by URL.
@@ -1028,7 +1027,15 @@ async function getArgoApplication(namespace, appName) {
 // dashboard type — better a workload-scoped link than silently dropping it to the
 // app-name guess. (Live-listing in getAppResources still only covers apps/* kinds;
 // Rollouts are only picked up via the authoritative status.resources[] path.)
-const WORKLOAD_KIND_TYPES = { Deployment: 'deployment', StatefulSet: 'statefulset', DaemonSet: 'daemonset', Rollout: 'deployment' };
+const WORKLOAD_KIND_TYPES = {
+  Deployment: 'deployment',
+  StatefulSet: 'statefulset',
+  DaemonSet: 'daemonset',
+  Rollout: 'deployment',
+  CronJob: 'cronjob',
+  Job: 'job',
+  ScaledJob: 'scaledjob'
+};
 
 // Argo CD records every resource it manages in status.resources[] — an authoritative,
 // tracking-based list. Prefer it over re-deriving workload membership by label guessing
@@ -1474,6 +1481,7 @@ app.get('/api/links', asyncHandler(async (req, res) => {
     workloadsInferred = true;
     warnings.push('workload names could not be discovered; links use the application name as a best-effort guess');
   }
+  const services = workloads.filter(w => !BATCH_TYPES.has(w.type));
 
   // Resolve one live pod per workload to fill the POD Overview var-pod. Only worth
   // doing when that dashboard is configured and the destination is on THIS cluster
@@ -1482,7 +1490,7 @@ app.get('/api/links', asyncHandler(async (req, res) => {
   // an empty pod — so this never blocks or breaks the links, it only enriches them.
   // Done concurrently, each already timeout-bounded, so it adds at most one timeout.
   if (GRAFANA_BASE_URL && GRAFANA_K8S_POD_DASHBOARD && !isRemoteDestination && !workloadsInferred) {
-    await Promise.all(workloads.map(async w => {
+    await Promise.all(services.map(async w => {
       w.pod = await getPodForWorkload(w.namespace || destinationNamespace, w.name);
     }));
   }
@@ -1506,27 +1514,27 @@ app.get('/api/links', asyncHandler(async (req, res) => {
 
   if (GRAFANA_BASE_URL) {
     const logsLinks = dedupeLinksByUrl(workloads
-      .map(w => ({ url: buildGrafanaLogsUrl(w.name), label: w.name }))
+      .map(w => ({ url: buildGrafanaLogsUrl(w.namespace || destinationNamespace, w.name, w.type), label: w.name }))
       .filter(link => link.url));
     if (logsLinks.length > 0) {
       categories.push({ id: 'logs', label: 'Logs', icon: '📋', status: workloadStatus, links: logsLinks });
     }
 
-    const tracesLinks = dedupeLinksByUrl(workloads
+    const tracesLinks = dedupeLinksByUrl(services
       .map(w => ({ url: buildGrafanaTracesUrl(w.namespace || destinationNamespace, w.name), label: w.name }))
       .filter(link => link.url));
     if (tracesLinks.length > 0) {
       categories.push({ id: 'traces', label: 'Traces', icon: '⏱️', status: workloadStatus, links: tracesLinks });
     }
 
-    const metricsLinks = dedupeLinksByUrl(workloads
+    const metricsLinks = dedupeLinksByUrl(services
       .map(w => ({ url: buildGrafanaMetricsUrl(w.namespace || destinationNamespace, w.name, w.type), label: w.name }))
       .filter(link => link.url));
     if (metricsLinks.length > 0) {
       categories.push({ id: 'metrics', label: 'Metrics', icon: '📈', status: workloadStatus, links: metricsLinks });
     }
 
-    dashboardLinks = buildDashboardCategoryLinks(workloads, destinationNamespace);
+    dashboardLinks = buildDashboardCategoryLinks(services, destinationNamespace);
   }
 
   // "Other": Grafana dashboards (workload-derived) followed by the static, cluster-wide

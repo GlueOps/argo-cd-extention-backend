@@ -39,7 +39,7 @@ their `overrides.yaml`.
 
 | Signal | Env (default) | Plugin | Workload filter |
 | --- | --- | --- | --- |
-| Logs | `GRAFANA_LOKI_DS_UID` (unset) | `grafana-lokiexplore-app` | `var-filters=k8s_container_name\|=\|<workload>` (with `var-primary_label=k8s_container_name\|=~\|.+`) |
+| Logs | `GRAFANA_LOKI_DS_UID` (unset) | `grafana-lokiexplore-app` | `var-filters=service_name\|=\|<workload>` and `var-filters=k8s_namespace_name\|=\|<ns>`, on `/explore/service/<workload>/logs` |
 | Metrics | `GRAFANA_PROMETHEUS_DS_UID` (unset) | `grafana-metricsdrilldown-app` | `container\|=~\|<workload>` in both `var-filters` and `var-metrics_filters` |
 | Traces | `GRAFANA_TEMPO_DS_UID` (unset) | `grafana-exploretraces-app` | `var-filters=resource.service.name\|=\|<workload>` |
 
@@ -53,12 +53,14 @@ Two things worth knowing before setting them:
   not provisioned with an explicit `uid`, so Grafana generates a different one on
   every cluster. Read the real value from *Connections → Data sources → Loki* (it is
   in the page URL). There is no correct shared default.
-- **Logs match on a prefix regex.** Loki's indexed labels here are
-  `k8s_container_name` / `k8s_pod_name` / `service_name` — there is no namespace
-  label, so logs cannot be namespace-scoped. `service_name` is also not always the
-  bare workload name (e.g. `keda-demo-rabbitmq` appears as
-  `keda-demo-rabbitmq-d7b47c79`), which is why the filter is `=~ <workload>.*`
-  rather than an exact match.
+- **Logs match the exact workload name.** This needs otel-resources 1.7.0 or newer, where
+  the collector sets `service_name` to the name of the workload that owns the pod. It cuts
+  the time off Job names (`report-29412345` becomes `report`), and the link does the same;
+  the pattern in `logServiceName` must stay equal to the collector's.
+
+CronJobs, Jobs and KEDA ScaledJobs only get a Logs link, covering the last 7 days instead
+of the last hour. Runs that Argo CD doesn't track itself, such as the Jobs of a CronJob,
+are included in the link of their CronJob.
 
 #### Platform dashboards
 

@@ -42,6 +42,15 @@ const APPS = {
     { kind: 'Deployment', name: 'web', namespace: 'tenant-b' },
     { kind: 'Deployment', name: 'kube-dns', namespace: 'kube-system' }
   ]),
+  'with-cronjob': appObj('with-cronjob', 'tenant-b', [
+    ...WEB_IN_TENANT_B,
+    { kind: 'CronJob', name: 'web-nightly', namespace: 'tenant-b' }
+  ]),
+  'only-batch': appObj('only-batch', 'tenant-b', [
+    { kind: 'CronJob', name: 'nightly', namespace: 'tenant-b' },
+    { kind: 'Job', name: 'migrate', namespace: 'tenant-b' },
+    { kind: 'ScaledJob', name: 'consumer', namespace: 'tenant-b' }
+  ]),
   // Project-header gate fixtures.
   'proj-team-a': appObj('proj-team-a', 'tenant-b', WEB_IN_TENANT_B, 'team-a'),
   'proj-absent': appObj('proj-absent', 'tenant-b', WEB_IN_TENANT_B),
@@ -117,6 +126,21 @@ test('a status.resources namespace outside ALLOWED_DEST_NAMESPACES is filtered f
   const body = await res.json();
   const allLinkText = JSON.stringify(body);
   assert.ok(!allLinkText.includes('kube-system'), 'kube-system resource must not leak into any link/namespace');
+});
+
+test('a CronJob next to a Deployment only gets a Logs link', async () => {
+  const body = await (await links('with-cronjob')).json();
+  const labels = id => body.categories.find(c => c.id === id).links.map(l => l.label);
+  assert.deepEqual(labels('logs'), ['web', 'web-nightly']);
+  assert.deepEqual(labels('metrics'), ['web']);
+  assert.deepEqual(labels('traces'), ['web']);
+});
+
+test('an app with only batch workloads gets Logs links and no guessed ones', async () => {
+  const body = await (await links('only-batch')).json();
+  assert.equal(body.status, 'ok');
+  const grafana = body.categories.filter(c => JSON.stringify(c.links).includes('grafana.example.com'));
+  assert.deepEqual(grafana.map(c => [c.id, c.links.map(l => l.label)]), [['logs', ['nightly', 'migrate', 'consumer']]]);
 });
 
 // --- Argocd-Project-Name gate -------------------------------------------------

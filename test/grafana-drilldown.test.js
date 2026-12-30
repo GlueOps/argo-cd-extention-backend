@@ -26,17 +26,29 @@ const {
 // percent-encoded pipes and regex metacharacters.
 const paramsOf = (url) => new URL(url).searchParams;
 
-test('logs link applies the container filter in var-filters, matching Logs Drilldown 2.3.0', () => {
-  const url = buildGrafanaLogsUrl('checkout');
-  assert.match(url, /^https:\/\/grafana\.example\.com\/a\/grafana-lokiexplore-app\/explore\?/);
+test('logs link opens the log lines of one workload in one namespace', () => {
+  const url = buildGrafanaLogsUrl('nonprod', 'checkout', 'deployment');
+  assert.match(url, /^https:\/\/grafana\.example\.com\/a\/grafana-lokiexplore-app\/explore\/service\/checkout\/logs\?/);
   const p = paramsOf(url);
   assert.equal(p.get('var-ds'), 'P8E80F9AEF21F6940');
-  // The real filter lives in the adhoc `var-filters` variable (label|op|value);
-  // `var-primary_label` only selects which label the view explores by (any value).
-  assert.equal(p.get('var-filters'), 'k8s_container_name|=|checkout');
-  assert.equal(p.get('var-primary_label'), 'k8s_container_name|=~|.+');
-  // Plugin 2.3.0 emits this key; it must be present (empty) for the URL to parse cleanly.
-  assert.equal(p.get('var-filters_replica'), '');
+  assert.deepEqual(p.getAll('var-filters'), ['service_name|=|checkout', 'k8s_namespace_name|=|nonprod']);
+  assert.equal(p.get('from'), 'now-1h');
+});
+
+test('logs link of batch workloads looks back 7 days', () => {
+  for (const type of ['cronjob', 'job', 'scaledjob']) {
+    assert.equal(paramsOf(buildGrafanaLogsUrl('nonprod', 'report', type)).get('from'), 'now-7d', type);
+  }
+});
+
+test('logs link cuts the time off Job names exactly like the collector does', () => {
+  const service = (name, type) => paramsOf(buildGrafanaLogsUrl('nonprod', name, type)).getAll('var-filters')[0].split('|')[2];
+  assert.equal(service('report-29412345', 'job'), 'report');
+  assert.equal(service('report-2612301015', 'job'), 'report');
+  assert.equal(service('migrate-20260115', 'job'), 'migrate-20260115');
+  assert.equal(service('migrate-42', 'job'), 'migrate-42');
+  assert.equal(service('report-29412345', 'cronjob'), 'report-29412345');
+  assert.match(buildGrafanaLogsUrl('nonprod', 'report-29412345', 'job'), /\/explore\/service\/report\/logs\?/);
 });
 
 test('metrics link filters by container in BOTH var-filters and var-metrics_filters (Drilldown 2.2.0)', () => {
@@ -137,9 +149,9 @@ test('a literal pipe in an inferred name cannot corrupt the Drilldown field spli
   // `|` is the Drilldown `label|op|value` delimiter. Real k8s names never contain it,
   // but an inferred-from-header name (e.g. header `argocd:my|app`) could. It must be
   // stripped so the value stays a single field.
-  const logs = paramsOf(buildGrafanaLogsUrl('my|app'));
+  const logs = paramsOf(buildGrafanaLogsUrl('nonprod', 'my|app'));
   assert.equal(logs.get('var-filters').split('|').length, 3);
-  assert.equal(logs.get('var-filters'), 'k8s_container_name|=|myapp');
+  assert.equal(logs.get('var-filters'), 'service_name|=|myapp');
 
   const metrics = paramsOf(buildGrafanaMetricsUrl('nonprod', 'my|app', 'deployment'));
   metrics.getAll('var-filters').forEach(f => assert.equal(f.split('|').length, 3));
