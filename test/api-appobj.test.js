@@ -10,6 +10,8 @@ process.env.ALLOWED_DEST_NAMESPACES = 'tenant-b';
 // Grafana configured so metrics/traces links (which carry the namespace) render,
 // letting the cross-namespace-filter test observe whether a namespace leaks.
 process.env.GRAFANA_BASE_URL = 'https://grafana.example.com';
+process.env.GRAFANA_LOKI_DS_UID = 'loki';
+process.env.GRAFANA_APM_DASHBOARD = 'apm';
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -42,6 +44,17 @@ const APPS = {
     { kind: 'Deployment', name: 'web', namespace: 'tenant-b' },
     { kind: 'Deployment', name: 'kube-dns', namespace: 'kube-system' }
   ]),
+  'with-cronjob': appObj('with-cronjob', 'tenant-b', [
+    ...WEB_IN_TENANT_B,
+    { kind: 'CronJob', name: 'web-nightly', namespace: 'tenant-b' }
+  ]),
+  'only-batch': appObj('only-batch', 'tenant-b', [
+    { kind: 'CronJob', name: 'nightly', namespace: 'tenant-b' },
+    { kind: 'Job', name: 'migrate', namespace: 'tenant-b' },
+    { kind: 'ScaledJob', name: 'consumer', namespace: 'tenant-b' }
+  ]),
+  // An operator creates the StatefulSet, so Argo CD only lists the CronJob.
+  'operator-made': appObj('operator-made', 'tenant-b', [{ kind: 'CronJob', name: 'backup', namespace: 'tenant-b' }]),
   // Project-header gate fixtures.
   'proj-team-a': appObj('proj-team-a', 'tenant-b', WEB_IN_TENANT_B, 'team-a'),
   'proj-absent': appObj('proj-absent', 'tenant-b', WEB_IN_TENANT_B),
@@ -62,7 +75,7 @@ before(async () => {
     },
     appsApi: {
       listNamespacedDeployment: async () => ({ body: { items: [] } }),
-      listNamespacedStatefulSet: async () => ({ body: { items: [] } }),
+      listNamespacedStatefulSet: async () => ({ body: { items: [{ metadata: { name: 'operator-made' } }] } }),
       listNamespacedDaemonSet: async () => ({ body: { items: [] } })
     }
   });
@@ -109,6 +122,9 @@ test('an unresolvable Application degrades to 200 (not a spurious dest-namespace
   const body = await res.json();
   assert.equal(body.status, 'degraded');
   assert.ok(body.warnings.some(w => /could not be resolved/.test(w)), 'expected a best-effort warning');
+  // The workload's namespace is unknown, so the Logs link must not filter on a guess.
+  const logs = new URL(body.categories.find(c => c.id === 'logs').links[0].url).searchParams;
+  assert.deepEqual(logs.getAll('var-filters'), ['service_name|=|does-not-exist']);
 });
 
 test('a status.resources namespace outside ALLOWED_DEST_NAMESPACES is filtered from links', async () => {
@@ -117,6 +133,31 @@ test('a status.resources namespace outside ALLOWED_DEST_NAMESPACES is filtered f
   const body = await res.json();
   const allLinkText = JSON.stringify(body);
   assert.ok(!allLinkText.includes('kube-system'), 'kube-system resource must not leak into any link/namespace');
+});
+
+test('a CronJob next to a Deployment only gets a Logs link', async () => {
+  const body = await (await links('with-cronjob')).json();
+  const labels = id => body.categories.find(c => c.id === id).links.map(l => l.label);
+  assert.deepEqual(labels('logs'), ['web', 'web-nightly']);
+  assert.deepEqual(labels('metrics'), ['web']);
+  assert.deepEqual(labels('traces'), ['web']);
+  assert.deepEqual(labels('other').filter(l => l.startsWith('APM')), ['APM Overview']);
+  const cron = new URL(body.categories.find(c => c.id === 'logs').links[1].url).searchParams;
+  assert.deepEqual(cron.getAll('var-filters'), ['service_name|=|web-nightly', 'k8s_namespace_name|=|tenant-b']);
+});
+
+test('a service made by an operator keeps its links when Argo CD only lists a CronJob', async () => {
+  const body = await (await links('operator-made')).json();
+  const labels = id => body.categories.find(c => c.id === id).links.map(l => l.label);
+  assert.deepEqual(labels('logs'), ['operator-made', 'backup']);
+  assert.deepEqual(labels('metrics'), ['operator-made']);
+});
+
+test('an app with only batch workloads gets Logs links and no guessed ones', async () => {
+  const body = await (await links('only-batch')).json();
+  assert.equal(body.status, 'ok');
+  const grafana = body.categories.filter(c => JSON.stringify(c.links).includes('grafana'));
+  assert.deepEqual(grafana.map(c => [c.id, c.links.map(l => l.label)]), [['logs', ['nightly', 'migrate', 'consumer']]]);
 });
 
 // --- Argocd-Project-Name gate -------------------------------------------------

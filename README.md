@@ -58,7 +58,7 @@ Do **not** expose this Service via an Ingress/LoadBalancer.
 **Behavior**
 
 Workload names are taken from the Application's authoritative
-`status.resources[]`. If that is empty, the app falls back to live-listing
+`status.resources[]`. If that has no long-running workload, the app also live-lists
 workloads in the destination namespace, and only as a last resort infers a single
 workload from the app name — in which case the affected categories are marked
 `status: "degraded"` and a top-level `warnings[]` entry is added.
@@ -99,7 +99,8 @@ Response contract notes for UI consumers:
 - Category `status` is one of `ok` | `degraded` | `empty`.
 - `vault-secrets` includes a numeric `count`.
 - For the `logs`, `metrics` and `traces` categories, one link is emitted **per
-  discovered workload** and `label` is the workload name. The `dashboards` category
+  discovered workload** and `label` is the workload name. CronJobs, Jobs and KEDA
+  ScaledJobs only get a `logs` link. The `dashboards` category
   emits platform-dashboard links whose labels are the dashboard names, not the workload
   name: per-workload dashboards (`APM Overview`, `Kubernetes POD Overview`) are suffixed
   with the workload name when more than one workload is discovered, while the
