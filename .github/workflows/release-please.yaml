@@ -1,0 +1,31 @@
+name: release-please
+
+on:
+  push:
+    branches:
+      - main
+
+permissions: {} # release-please uses the App token below, not GITHUB_TOKEN
+
+jobs:
+  release-please:
+    runs-on: ubuntu-latest
+    steps:
+      # Authenticate with the release-please GitHub App (NOT GITHUB_TOKEN).
+      # App installation tokens trigger downstream workflows (so the release tag
+      # triggers the image build) and let release PRs run required checks.
+      - uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        id: app-token
+        with:
+          app-id: ${{ secrets.RELEASE_PLEASE_APP_ID }}
+          private-key: ${{ secrets.RELEASE_PLEASE_APP_PRIVATE_KEY }}
+          # Only what release-please needs (pull-requests also covers its labels). Never ask for more than
+          # the App is installed with (contents + pull-requests write): the token step fails with a 422.
+          permission-contents: write
+          permission-pull-requests: write
+
+      - uses: googleapis/release-please-action@27f1e904f8f8f51ba798e71484ab92895a74d0dc # v5.0.4
+        with:
+          token: ${{ steps.app-token.outputs.token }}
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
