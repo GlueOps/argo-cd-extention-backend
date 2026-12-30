@@ -638,7 +638,7 @@ function buildPlatformDashboardLinks(namespace, workloadName, podName) {
       // than the dashboard's saved default range (matches the operator-facing URL).
       from: 'now-5m',
       to: 'now',
-      timezone: 'utc',
+      timezone: 'browser',
       refresh: '10s',
       'var-datasource': GRAFANA_PROMETHEUS_DS_UID || 'default',
       // This dashboard declares var-cluster as a query variable; omit it rather
@@ -1179,13 +1179,13 @@ async function getAppResources(namespace, appName) {
   return workloads;
 }
 
-// Resolve one currently-live pod name for a workload, used only to fill the POD
+// Resolve the newest pod name for a workload, used only to fill the POD
 // Overview dashboard's var-pod. Best-effort and non-fatal: returns '' when the CoreV1
 // client is unavailable, the ServiceAccount lacks pods:list, the call times out, or
 // nothing matches — every caller treats '' as "omit var-pod" and lets the dashboard
 // auto-select. Pods are matched on app.kubernetes.io/name=<workload>, the same label
-// the dashboard's var-pod query keys on (label_app_kubernetes_io_name); a Running pod
-// is preferred over one that is pending/terminating.
+// the dashboard's var-pod query keys on (label_app_kubernetes_io_name). The newest pod
+// wins whatever its phase, like in the dashboard: after a bad release that is the broken one.
 async function getPodForWorkload(namespace, workloadName) {
   if (!k8sCoreApi || !namespace || !workloadName) return '';
   try {
@@ -1197,8 +1197,9 @@ async function getPodForWorkload(namespace, workloadName) {
       `getPodForWorkload(${namespace}/${workloadName})`
     );
     const items = resp && resp.body && Array.isArray(resp.body.items) ? resp.body.items : [];
-    const chosen = items.find(p => p && p.status && p.status.phase === 'Running') || items[0];
-    return chosen && chosen.metadata && typeof chosen.metadata.name === 'string' ? chosen.metadata.name : '';
+    const newest = items.reduce((a, b) =>
+      new Date(b.metadata.creationTimestamp) > new Date(a.metadata.creationTimestamp) ? b : a, items[0]);
+    return newest ? newest.metadata.name : '';
   } catch (err) {
     logDebug('getPodForWorkload lookup failed', { namespace, workloadName, message: err.message });
     return '';

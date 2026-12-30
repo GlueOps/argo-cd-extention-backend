@@ -74,11 +74,10 @@ category. Each is independent — an unset UID drops just that link.
 | --- | --- | --- |
 | `GRAFANA_APM_DASHBOARD` (unset) | APM Overview | `var-app=<workload>` |
 | `GRAFANA_K8S_OVERVIEW_DASHBOARD` (unset) | Kubernetes Overview | `var-namespace=<ns>` |
-| `GRAFANA_K8S_POD_DASHBOARD` (unset) | Kubernetes POD Overview | `var-namespace=<ns>`, `var-workload=<workload>` |
+| `GRAFANA_K8S_POD_DASHBOARD` (unset) | Kubernetes POD Overview | `var-namespace=<ns>`, `var-workload=<workload>`, `var-pod=<newest pod>` |
 
-`var-pod` is deliberately not sent for POD Overview: it is a single-value query
-variable resolving to a concrete pod name, so a regex or a stale pod name selects
-nothing. Leaving it unset lets the dashboard pick a live pod from the workload.
+`var-pod` is the newest pod of the workload. It is left out when the pods can't be
+listed (no `pods: list` permission, or none match); the dashboard then picks one itself.
 
 ### 2. Vault secrets
 

@@ -42,8 +42,9 @@ before(async () => {
         capturedLabelSelector = labelSelector;
         if (podError) throw new Error('forbidden');
         return { body: { items: [
-          { metadata: { name: 'checkout-pending-000' }, status: { phase: 'Pending' } },
-          { metadata: { name: 'checkout-c8879b4f8-jgl2c' }, status: { phase: 'Running' } }
+          { metadata: { name: 'checkout-a-old', creationTimestamp: new Date('2026-01-01T09:00:00Z') }, status: { phase: 'Running' } },
+          { metadata: { name: 'checkout-b-newest', creationTimestamp: new Date('2026-01-01T11:00:00Z') }, status: { phase: 'Pending' } },
+          { metadata: { name: 'checkout-c-older', creationTimestamp: new Date('2026-01-01T10:00:00Z') }, status: { phase: 'Running' } }
         ] } };
       }
     }
@@ -78,10 +79,10 @@ test('the classic dashboards open the last hour too', async () => {
   }
 });
 
-test('var-pod is set to the Running pod resolved for the workload', async () => {
+test('var-pod is set to the newest pod of the workload, also when it is not running', async () => {
   podError = false;
   const p = podOverviewUrl(await getLinks());
-  assert.equal(p.get('var-pod'), 'checkout-c8879b4f8-jgl2c');
+  assert.equal(p.get('var-pod'), 'checkout-b-newest');
   assert.equal(p.get('var-workload'), 'checkout');
   // Pods are selected by the same label the dashboard's var-pod query keys on.
   assert.equal(capturedLabelSelector, 'app.kubernetes.io/name=checkout');
