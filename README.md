@@ -148,7 +148,7 @@ See [CONFIGURATION.md](CONFIGURATION.md) for link URL patterns, RBAC, and per-en
 The raw manifests and `package.json` pin the same
 `ghcr.io/glueops/argocd-extension-backend-api` image tag. The release workflow refuses to
 publish unless the release tag, `package.json` and both manifests agree, so the image tag,
-SBOM and provenance always describe the same artifact — bump them together.
+SBOM and provenance always describe the same artifact. release-please bumps them together.
 
 This backend is deployed as a GlueOps platform component via the shared `app`
 chart, defined in the platform chart
@@ -182,9 +182,12 @@ npm test   # node --test — unit tests for pure helpers + integration tests ove
 
 ## Release model
 
-Images publish to `ghcr.io/glueops/argocd-extension-backend-api` on GitHub Release
-creation. The release workflow runs the test suite, verifies the release tag matches
-`package.json`'s version, and builds with SBOM + provenance attestations.
+release-please keeps a release PR open that bumps the version from the Conventional
+Commits on `main`. Merging it creates the GitHub Release, which publishes the image to
+`ghcr.io/glueops/argocd-extension-backend-api`. Releases are immutable: a published tag
+can't be moved, so fix a bad release with a new one. The release workflow runs the test
+suite, verifies the release tag matches `package.json`'s version, and builds with SBOM +
+provenance attestations.
 
 A separate, read-only workflow (`image-scan.yml`) then scans the published image for
 fixable critical CVEs with Trivy. This is **post-publish detection, not a publish
