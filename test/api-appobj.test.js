@@ -156,7 +156,7 @@ test('a service made by an operator keeps its links when Argo CD only lists a Cr
 test('an app with only batch workloads gets Logs links and no guessed ones', async () => {
   const body = await (await links('only-batch')).json();
   assert.equal(body.status, 'ok');
-  const grafana = body.categories.filter(c => JSON.stringify(c.links).includes('grafana.example.com'));
+  const grafana = body.categories.filter(c => JSON.stringify(c.links).includes('grafana'));
   assert.deepEqual(grafana.map(c => [c.id, c.links.map(l => l.label)]), [['logs', ['nightly', 'migrate', 'consumer']]]);
 });
 
@@ -202,7 +202,7 @@ test('a skipped project (glueops-core) returns 200 with a not-applicable state a
   assert.equal(body.status, 'ok');
   assert.deepEqual(body.categories.map(c => c.id), ['not-applicable']);
   assert.deepEqual(body.categories[0].links, []);
-  assert.ok(!JSON.stringify(body).includes('grafana.example.com'), 'no tenant links leak on a skipped project');
+  assert.ok(!JSON.stringify(body).includes('grafana'), 'no tenant links leak on a skipped project');
 });
 
 test('a non-skipped project is served normally (the skip is exact-match, not a prefix)', async () => {
