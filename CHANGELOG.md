@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.1](https://github.com/GlueOps/argo-cd-extention-backend/compare/v0.2.0...v0.2.1) (2026-12-30)
+
+
+### Bug Fixes
+
+* open the newest pod in the Pod Overview link, in the viewer's own time ([#86](https://github.com/GlueOps/argo-cd-extention-backend/issues/86)) ([862b46d](https://github.com/GlueOps/argo-cd-extention-backend/commit/862b46dc0d6b6d0bacff0227bcda4743f12a2629))
+
 ## [0.2.0](https://github.com/GlueOps/argo-cd-extention-backend/compare/v0.1.4...v0.2.0) (2026-12-30)
 
 
