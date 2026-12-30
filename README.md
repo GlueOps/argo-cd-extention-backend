@@ -194,4 +194,6 @@ gate**: it runs after the image is already pushed, and a failure does not unpubl
 it. The split is deliberate — it keeps Trivy and its transitive action dependencies
 out of any job holding the `packages: write` token.
 
+`cleanup_images.yaml` deletes images without a tag after 5 days. Releases stay.
+
 Tests gate merges via `validate.yml`, which runs on every pull request.

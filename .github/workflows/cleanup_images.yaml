@@ -1,0 +1,34 @@
+name: Remove old GHCR.io images
+
+# Deletes images without a tag once they are 5 days old, such as those left behind when a release build runs twice.
+# Releases (v*) are never touched: clusters pin them.
+on:
+  schedule:
+    - cron: '0 0 * * *'
+  workflow_dispatch:
+    inputs:
+      dry-run:
+        description: Only log what would be deleted
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: cleanup-images
+
+jobs:
+  cleanup-images:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      packages: write
+    steps:
+      # The package must give this repository the Admin role (package settings, "Manage Actions access").
+      - uses: dataaxiom/ghcr-cleanup-action@ac45a8c04b1eb4b27974ca79a0a74f344c93664b # v1.3.0
+        with:
+          package: argocd-extension-backend-api
+          exclude-tags: latest,v*
+          delete-untagged: true
+          older-than: 5 days
+          dry-run: ${{ inputs.dry-run == true }}
