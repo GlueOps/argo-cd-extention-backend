@@ -162,8 +162,9 @@ The pod uses its in-cluster ServiceAccount. Required verbs (read-only):
 | `argoproj.io` | `applications` | `get`, `list` | **cluster-wide (always)** |
 | `external-secrets.io` | `externalsecrets` | `list` | namespaced when `allowedDestNamespaces` (falling back to `allowedNamespaces`) is bounded, else cluster-wide |
 | `apps` | `deployments`, `statefulsets`, `daemonsets` | `list` | namespaced when `allowedDestNamespaces` (falling back to `allowedNamespaces`) is bounded, else cluster-wide |
+| core | `pods` | `list` | same as above; optional, only for the pod in the POD Overview link |
 
-The backend intentionally does **not** need `secrets` or `pods` permissions.
+The backend intentionally does **not** need `secrets` permissions.
 
 > ⚠️ **`applications` get/list is always granted cluster-wide**, even when
 > `allowedNamespaces` is bounded. `getArgoApplication()` falls back to a

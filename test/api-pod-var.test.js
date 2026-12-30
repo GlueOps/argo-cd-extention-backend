@@ -44,6 +44,7 @@ before(async () => {
         return { body: { items: [
           { metadata: { name: 'checkout-a-old', creationTimestamp: new Date('2026-01-01T09:00:00Z') }, status: { phase: 'Running' } },
           { metadata: { name: 'checkout-b-newest', creationTimestamp: new Date('2026-01-01T11:00:00Z') }, status: { phase: 'Pending' } },
+          { metadata: { name: 'checkout-migrate-x', creationTimestamp: new Date('2026-01-01T12:00:00Z'), ownerReferences: [{ kind: 'Job' }] }, status: { phase: 'Succeeded' } },
           { metadata: { name: 'checkout-c-older', creationTimestamp: new Date('2026-01-01T10:00:00Z') }, status: { phase: 'Running' } }
         ] } };
       }
