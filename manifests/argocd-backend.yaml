@@ -144,7 +144,7 @@ spec:
                     app.kubernetes.io/name: argocd-extension-backend-api
       containers:
         - name: argocd-extension-backend-api
-          image: ghcr.io/glueops/argocd-extension-backend-api:v0.2.0 # x-release-please-version
+          image: ghcr.io/glueops/argocd-extension-backend-api:v0.2.1 # x-release-please-version
           imagePullPolicy: IfNotPresent
           securityContext:
             allowPrivilegeEscalation: false
