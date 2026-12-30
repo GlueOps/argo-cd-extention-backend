@@ -44,6 +44,16 @@ jobs:
       # when a glob matches nothing, so without it a renamed test/ would pass silently.
       - run: npm test
 
+  # The release workflow builds the image after the release exists, and a published release can't be redone.
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+        with:
+          persist-credentials: false
+
+      - run: docker build .
+
   validate:
     runs-on: ubuntu-latest
     steps:
