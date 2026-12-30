@@ -416,7 +416,8 @@ function buildVaultSecretUrl(secretPath) {
   return `${VAULT_BASE_URL}/ui/vault/secrets/secret/show/${encodePathSegments(trimmedPath)}`;
 }
 
-// No Grafana link shows more than the last hour. Set it on every link: without it, a dashboard opens with its own default.
+// No Grafana link shows more than the last hour. Without this, a dashboard opens with its own default. Explore links
+// ignore it, but open on the last hour by themselves.
 const LAST_HOUR = { from: 'now-1h', to: 'now' };
 
 // Build a Grafana dashboard URL from a configured "<uid>" or "<uid>/<slug>" path and a set

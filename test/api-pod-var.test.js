@@ -69,6 +69,15 @@ async function getLinks() {
   return res.json();
 }
 
+test('the classic dashboards open the last hour too', async () => {
+  const body = await getLinks();
+  for (const id of ['logs', 'metrics']) {
+    const url = new URL(body.categories.find(c => c.id === id).links[0].url);
+    assert.match(url.pathname, /^\/d\//);
+    assert.equal(url.searchParams.get('from'), 'now-1h', id);
+  }
+});
+
 test('var-pod is set to the Running pod resolved for the workload', async () => {
   podError = false;
   const p = podOverviewUrl(await getLinks());
