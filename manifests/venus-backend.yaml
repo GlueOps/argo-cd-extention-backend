@@ -52,7 +52,7 @@ subjects:
 # glueops-core -- see ALLOWED_APP_NAMESPACES -- and are read cluster-wide.)
 # src/server.js does NOT read Secret objects. It lists
 # Deployments/StatefulSets/DaemonSets and ExternalSecrets to resolve workload
-# names and Vault secret paths, plus Pods (list only) to resolve one live pod
+# names and Vault secret paths, plus Pods (list only) to resolve the newest pod
 # name per workload for the Grafana POD Overview link (var-pod). Pod reads are
 # best-effort: without the pods grant the list 403s, the backend swallows it,
 # and the dashboard auto-selects a pod instead. Scoping this Role to "nonprod"

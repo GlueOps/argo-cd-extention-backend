@@ -99,7 +99,7 @@ test('platform dashboards key each dashboard on the vars it actually declares', 
   // The POD Overview link carries a recent auto-refreshing window regardless of pod.
   assert.equal(pod.get('from'), 'now-5m');
   assert.equal(pod.get('to'), 'now');
-  assert.equal(pod.get('timezone'), 'utc');
+  assert.equal(pod.get('timezone'), 'browser');
   assert.equal(pod.get('refresh'), '10s');
   // No pod name passed here: var-pod must be omitted (a regex or stale pod selects
   // nothing) so the dashboard auto-selects a live pod from the workload.
