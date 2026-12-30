@@ -67,14 +67,14 @@ picks a longer time range.
 
 #### Platform dashboards
 
-Dashboards shipped alongside the OTEL monitoring stack, surfaced as a `Dashboards`
-category. Each is independent — an unset UID drops just that link.
+Dashboards shipped alongside the OTEL monitoring stack. Each is independent — an unset
+UID drops just that link.
 
-| Env (default) | Dashboard | Keyed on |
-| --- | --- | --- |
-| `GRAFANA_APM_DASHBOARD` (unset) | APM Overview | `var-app=<workload>` |
-| `GRAFANA_K8S_OVERVIEW_DASHBOARD` (unset) | Kubernetes Overview | `var-namespace=<ns>` |
-| `GRAFANA_K8S_POD_DASHBOARD` (unset) | Kubernetes POD Overview | `var-namespace=<ns>`, `var-workload=<workload>`, `var-pod=<newest pod>` |
+| Env (default) | Link in the panel | Dashboard | Keyed on |
+| --- | --- | --- | --- |
+| `GRAFANA_K8S_POD_DASHBOARD` (unset) | Pods | Pod Overview | `var-namespace=<ns>`, `var-workload=<workload>`, `var-pod=<newest pod>` |
+| `GRAFANA_APM_DASHBOARD` (unset) | Requests | APM Overview | `var-app=<workload>` |
+| `GRAFANA_K8S_OVERVIEW_DASHBOARD` (unset) | More → All apps in \<namespace\> | Kubernetes Overview | `var-namespace=<ns>` |
 
 `var-pod` is the newest pod of the workload. It is left out when the pods can't be
 listed (no `pods: list` permission, or none match); the dashboard then picks one itself.
@@ -103,7 +103,8 @@ and Helm `valueFiles` (`$ref/apps/<...>` entries) — it does **not** require
 `DEPLOYMENT_CONFIG_REPO_URL` and is emitted whether or not that var is set. The link
 targets the **directory containing** the value file, e.g.
 `.../tree/<revision>/apps/team-a/backend` — nested layouts are handled, not just a
-flat `apps/<name>`.
+flat `apps/<name>`. Helm applies value files in order, so the folder of the last one, the
+app's own, comes first in the list. The label is the folder's path.
 
 `DEPLOYMENT_CONFIG_REPO_URL` (e.g. `https://github.com/GlueOps/deployment-configurations`)
 is a **separate** control: it scopes which repo's value files the backend will fetch
@@ -162,7 +163,7 @@ The pod uses its in-cluster ServiceAccount. Required verbs (read-only):
 | `argoproj.io` | `applications` | `get`, `list` | **cluster-wide (always)** |
 | `external-secrets.io` | `externalsecrets` | `list` | namespaced when `allowedDestNamespaces` (falling back to `allowedNamespaces`) is bounded, else cluster-wide |
 | `apps` | `deployments`, `statefulsets`, `daemonsets` | `list` | namespaced when `allowedDestNamespaces` (falling back to `allowedNamespaces`) is bounded, else cluster-wide |
-| core | `pods` | `list` | same as above; optional, only for the pod in the POD Overview link |
+| core | `pods` | `list` | same as above; optional, only for the pod in the Pods link |
 
 The backend intentionally does **not** need `secrets` permissions.
 
@@ -184,12 +185,15 @@ The backend intentionally does **not** need `secrets` permissions.
 ## Workload discovery & degraded responses
 
 Workload names come from the Application's `status.resources[]` (authoritative). When
-that has no long-running workload the backend also live-lists the destination namespace; if that
-also finds nothing it infers a single workload from the app name. Inferred results are
-flagged `status: "degraded"` at both the category and top level, with a `warnings[]`
-entry, so the UI can distinguish confirmed from guessed links. Applications targeting a
-**remote cluster** are detected (`spec.destination.server`/`name`); live discovery is
-skipped for them (status.resources[] is still used) and a warning is added.
+that has no long-running workload the backend also live-lists the destination namespace;
+if that also finds nothing it infers a single workload from the app name. The exception
+is an app that certainly runs no pods: it gets no Logs, Pods, Requests, Traces and All
+metrics links. For that, its resource list must not be empty and have no workload, Pod
+or ReplicaSet, and all live lists must have worked. Inferred results are flagged
+`status: "degraded"` at both the category and top level, with a `warnings[]` entry, so
+the UI can distinguish confirmed from guessed links. Applications targeting a **remote
+cluster** are detected (`spec.destination.server`/`name`); live discovery is skipped for
+them (status.resources[] is still used) and a warning is added.
 
 ## Environment examples
 
@@ -228,7 +232,10 @@ Common causes:
 2. Namespace not in `ALLOWED_NAMESPACES`.
 3. Missing RBAC — the pod's ServiceAccount lacks the verbs above (`/api/links` will
    return `degraded` results). Check `kubectl auth can-i list applications.argoproj.io --as=system:serviceaccount:<ns>:<sa>`.
-4. Backend service URL wrong in `argocd-cm` `extension.config`.
+4. The app runs no pods, so only Secrets, Config and More are shown. This is also the case when
+   an operator creates the pods without passing on the app's `argocd.argoproj.io/instance` or
+   `app.kubernetes.io/instance` label.
+5. Backend service URL wrong in `argocd-cm` `extension.config`.
 
 ### Degraded / wrong links
 

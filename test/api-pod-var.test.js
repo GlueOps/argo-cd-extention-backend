@@ -7,7 +7,7 @@
 process.env.ALLOWED_APP_NAMESPACES = 'argocd';
 process.env.ALLOWED_DEST_NAMESPACES = 'tenant-b';
 process.env.GRAFANA_BASE_URL = 'https://grafana.example.com';
-process.env.GRAFANA_K8S_POD_DASHBOARD = 'ce60j8f8umhhcc';
+process.env.GRAFANA_K8S_POD_DASHBOARD = 'kubernetes-pod-overview';
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -58,11 +58,9 @@ before(async () => {
 after(() => new Promise(r => httpServer.close(r)));
 
 function podOverviewUrl(body) {
-  const other = body.categories.find(c => c.id === 'other');
-  assert.ok(other, 'expected an Other category');
-  const link = other.links.find(l => l.label === 'Kubernetes POD Overview');
-  assert.ok(link, 'expected a POD Overview link');
-  return new URL(link.url).searchParams;
+  const pods = body.categories.find(c => c.id === 'pods');
+  assert.ok(pods, 'expected a Pods category');
+  return new URL(pods.links[0].url).searchParams;
 }
 
 async function getLinks() {
@@ -73,10 +71,11 @@ async function getLinks() {
 
 test('the classic dashboards open the last hour too', async () => {
   const body = await getLinks();
-  for (const id of ['logs', 'metrics']) {
-    const url = new URL(body.categories.find(c => c.id === id).links[0].url);
+  const linkOf = (id, label) => body.categories.find(c => c.id === id).links.find(l => l.label === label);
+  for (const link of [linkOf('logs', 'checkout'), linkOf('more', 'All metrics')]) {
+    const url = new URL(link.url);
     assert.match(url.pathname, /^\/d\//);
-    assert.equal(url.searchParams.get('from'), 'now-1h', id);
+    assert.equal(url.searchParams.get('from'), 'now-1h', link.label);
   }
 });
 

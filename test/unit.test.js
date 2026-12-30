@@ -287,6 +287,20 @@ test('collectAppSpecificValueFiles only returns files from DEPLOYMENT_CONFIG_REP
   assert.deepEqual(collectAppSpecificValueFiles(appObj), []);
 });
 
+test('buildConfigRepoLinks lists the folder of the last, most specific value file first', () => {
+  const valueFiles = ['common/values.yaml', 'env-overlays/prod/values.yaml', 'apps/web/base/values.yaml', 'apps/web/envs/prod/values.yaml'];
+  const links = buildConfigRepoLinks({
+    spec: {
+      sources: [
+        { ref: 'cfg', repoURL: 'https://github.com/glueops/configs', targetRevision: 'main' },
+        { repoURL: 'https://github.com/glueops/charts', path: 'app', helm: { valueFiles: valueFiles.map(f => `$cfg/${f}`) } }
+      ]
+    }
+  });
+  assert.deepEqual(links.map(l => l.label), ['apps/web/envs/prod', 'apps/web/base', 'env-overlays/prod', 'common']);
+  assert.equal(links[0].url, 'https://github.com/glueops/configs/tree/main/apps/web/envs/prod');
+});
+
 test('buildConfigRepoLinks applies the traversal guard to the direct spec.source.path fallback', () => {
   const link = (sourcePath) => buildConfigRepoLinks({
     spec: { source: { repoURL: 'https://github.com/glueops/app', targetRevision: 'main', path: sourcePath } }
@@ -302,7 +316,7 @@ test('buildConfigRepoLinks applies the traversal guard to the direct spec.source
   // A safe path still links, and surrounding whitespace is trimmed off both the
   // label and the URL.
   assert.deepEqual(link('  apps/team-a  '), [{
-    label: 'Config (apps/team-a)',
+    label: 'apps/team-a',
     url: 'https://github.com/glueops/app/tree/main/apps/team-a'
   }]);
 });

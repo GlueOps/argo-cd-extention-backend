@@ -11,7 +11,10 @@ process.env.ALLOWED_DEST_NAMESPACES = 'tenant-b';
 // letting the cross-namespace-filter test observe whether a namespace leaks.
 process.env.GRAFANA_BASE_URL = 'https://grafana.example.com';
 process.env.GRAFANA_LOKI_DS_UID = 'loki';
-process.env.GRAFANA_APM_DASHBOARD = 'apm';
+process.env.GRAFANA_APM_DASHBOARD = 'apm-overview';
+process.env.GRAFANA_K8S_POD_DASHBOARD = 'kubernetes-pod-overview';
+process.env.GRAFANA_K8S_OVERVIEW_DASHBOARD = 'kubernetes-overview';
+process.env.VAULT_BASE_URL = 'https://vault.example.com';
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -55,13 +58,35 @@ const APPS = {
   ]),
   // An operator creates the StatefulSet, so Argo CD only lists the CronJob.
   'operator-made': appObj('operator-made', 'tenant-b', [{ kind: 'CronJob', name: 'backup', namespace: 'tenant-b' }]),
+  'only-scaledjob': appObj('only-scaledjob', 'tenant-b', [{ kind: 'ScaledJob', name: 'consumer', namespace: 'tenant-b' }]),
+  'only-rollout': appObj('only-rollout', 'tenant-b', [{ kind: 'Rollout', name: 'canary', namespace: 'tenant-b' }]),
+  'only-pod': appObj('only-pod', 'tenant-b', [{ kind: 'Pod', name: 'debug', namespace: 'tenant-b' }]),
+  'no-workload': {
+    metadata: { namespace: 'argocd', name: 'no-workload' },
+    spec: {
+      destination: { namespace: 'tenant-b' },
+      source: { repoURL: 'https://github.com/acme/configs', path: 'apps/no-workload', targetRevision: 'main' }
+    },
+    status: { resources: [{ kind: 'ConfigMap', name: 'settings', namespace: 'tenant-b' }] }
+  },
+  'not-synced': appObj('not-synced', 'tenant-b', []),
+  'elsewhere': appObj('elsewhere', 'tenant-b', [{ kind: 'Deployment', name: 'dns', namespace: 'kube-system' }]),
+  'remote': {
+    metadata: { namespace: 'argocd', name: 'remote' },
+    spec: { destination: { namespace: 'tenant-b', server: 'https://remote.example.com' } },
+    status: { resources: [{ kind: 'ConfigMap', name: 'settings', namespace: 'tenant-b' }] }
+  },
+  'two-services': appObj('two-services', 'tenant-b', [
+    ...WEB_IN_TENANT_B,
+    { kind: 'StatefulSet', name: 'queue', namespace: 'tenant-b' }
+  ]),
   // Project-header gate fixtures.
   'proj-team-a': appObj('proj-team-a', 'tenant-b', WEB_IN_TENANT_B, 'team-a'),
   'proj-absent': appObj('proj-absent', 'tenant-b', WEB_IN_TENANT_B),
   'proj-empty': appObj('proj-empty', 'tenant-b', WEB_IN_TENANT_B, '')
 };
 
-let httpServer, base;
+let httpServer, base, daemonSetListFails;
 
 before(async () => {
   __setK8sClientsForTest({
@@ -76,7 +101,10 @@ before(async () => {
     appsApi: {
       listNamespacedDeployment: async () => ({ body: { items: [] } }),
       listNamespacedStatefulSet: async () => ({ body: { items: [{ metadata: { name: 'operator-made' } }] } }),
-      listNamespacedDaemonSet: async () => ({ body: { items: [] } })
+      listNamespacedDaemonSet: async () => {
+        if (daemonSetListFails) throw new Error('timeout');
+        return { body: { items: [] } };
+      }
     }
   });
   httpServer = app.listen(0);
@@ -91,6 +119,9 @@ function links(appName, projectName) {
   if (projectName !== undefined) headers['Argocd-Project-Name'] = projectName;
   return fetch(`${base}/api/links`, { headers });
 }
+
+const labelsOf = (body, id) => (body.categories.find(c => c.id === id) || { links: [] }).links.map(l => l.label);
+const GUESSED = ['logs', 'pods', 'requests', 'traces'];
 
 test('app namespace outside ALLOWED_APP_NAMESPACES is 403 (app-axis gate)', async () => {
   const res = await fetch(`${base}/api/links`, { headers: { 'Argocd-Application-Name': 'tenant-b:in-scope' } });
@@ -125,6 +156,7 @@ test('an unresolvable Application degrades to 200 (not a spurious dest-namespace
   // The workload's namespace is unknown, so the Logs link must not filter on a guess.
   const logs = new URL(body.categories.find(c => c.id === 'logs').links[0].url).searchParams;
   assert.deepEqual(logs.getAll('var-filters'), ['service_name|=|does-not-exist']);
+  assert.deepEqual(labelsOf(body, 'more'), ['All metrics', 'Support', 'Documentation']);
 });
 
 test('a status.resources namespace outside ALLOWED_DEST_NAMESPACES is filtered from links', async () => {
@@ -137,27 +169,77 @@ test('a status.resources namespace outside ALLOWED_DEST_NAMESPACES is filtered f
 
 test('a CronJob next to a Deployment only gets a Logs link', async () => {
   const body = await (await links('with-cronjob')).json();
-  const labels = id => body.categories.find(c => c.id === id).links.map(l => l.label);
-  assert.deepEqual(labels('logs'), ['web', 'web-nightly']);
-  assert.deepEqual(labels('metrics'), ['web']);
-  assert.deepEqual(labels('traces'), ['web']);
-  assert.deepEqual(labels('other').filter(l => l.startsWith('APM')), ['APM Overview']);
+  assert.deepEqual(labelsOf(body, 'logs'), ['web', 'web-nightly']);
+  for (const id of ['pods', 'requests', 'traces']) assert.deepEqual(labelsOf(body, id), ['web'], id);
+  assert.deepEqual(labelsOf(body, 'more'), ['All apps in tenant-b', 'All metrics', 'Support', 'Documentation']);
   const cron = new URL(body.categories.find(c => c.id === 'logs').links[1].url).searchParams;
   assert.deepEqual(cron.getAll('var-filters'), ['service_name|=|web-nightly', 'k8s_namespace_name|=|tenant-b']);
 });
 
 test('a service made by an operator keeps its links when Argo CD only lists a CronJob', async () => {
   const body = await (await links('operator-made')).json();
-  const labels = id => body.categories.find(c => c.id === id).links.map(l => l.label);
-  assert.deepEqual(labels('logs'), ['operator-made', 'backup']);
-  assert.deepEqual(labels('metrics'), ['operator-made']);
+  assert.deepEqual(labelsOf(body, 'logs'), ['operator-made', 'backup']);
+  assert.deepEqual(labelsOf(body, 'pods'), ['operator-made']);
 });
 
 test('an app with only batch workloads gets Logs links and no guessed ones', async () => {
   const body = await (await links('only-batch')).json();
   assert.equal(body.status, 'ok');
-  const grafana = body.categories.filter(c => JSON.stringify(c.links).includes('grafana'));
-  assert.deepEqual(grafana.map(c => [c.id, c.links.map(l => l.label)]), [['logs', ['nightly', 'migrate', 'consumer']]]);
+  assert.deepEqual(body.categories.map(c => c.id), ['logs', 'vault-secrets', 'more']);
+  assert.deepEqual(labelsOf(body, 'logs'), ['nightly', 'migrate', 'consumer']);
+  assert.deepEqual(labelsOf(body, 'more'), ['All apps in tenant-b', 'Support', 'Documentation']);
+});
+
+test('a ScaledJob or a Rollout counts as a workload', async () => {
+  const scaledJob = await (await links('only-scaledjob')).json();
+  assert.deepEqual(labelsOf(scaledJob, 'logs'), ['consumer']);
+  const rollout = await (await links('only-rollout')).json();
+  for (const id of GUESSED) assert.deepEqual(labelsOf(rollout, id), ['canary'], id);
+});
+
+test('several services get one entry each, named after the service', async () => {
+  const body = await (await links('two-services')).json();
+  for (const id of GUESSED) assert.deepEqual(labelsOf(body, id), ['web', 'queue'], id);
+  assert.deepEqual(labelsOf(body, 'more'),
+    ['All apps in tenant-b', 'All metrics: web', 'All metrics: queue', 'Support', 'Documentation']);
+});
+
+// --- Apps without workloads ---------------------------------------------------
+
+test('an app that certainly runs no pods gets no guessed links', async () => {
+  const body = await (await links('no-workload')).json();
+  assert.equal(body.status, 'ok');
+  assert.deepEqual(body.warnings, []);
+  assert.deepEqual(body.categories.map(c => [c.id, c.label, c.status]), [
+    ['vault-secrets', 'Secrets', 'empty'],
+    ['deployment-config', 'Config', 'ok'],
+    ['more', 'More', 'ok']
+  ]);
+  assert.deepEqual(labelsOf(body, 'more'), ['All apps in tenant-b', 'Support', 'Documentation']);
+});
+
+test('the guess stays when the app may run pods after all', async () => {
+  for (const name of ['not-synced', 'elsewhere', 'only-pod', 'remote']) {
+    const body = await (await links(name)).json();
+    for (const id of GUESSED) assert.deepEqual(labelsOf(body, id), [name], `${name} ${id}`);
+    assert.equal(body.status, 'degraded', name);
+  }
+});
+
+test('the guess stays when one of the live lists fails', async () => {
+  daemonSetListFails = true;
+  try {
+    const body = await (await links('no-workload')).json();
+    for (const id of GUESSED) assert.deepEqual(labelsOf(body, id), ['no-workload'], id);
+  } finally {
+    daemonSetListFails = false;
+  }
+});
+
+test('the categories come in the order the panel shows them, without icons', async () => {
+  const body = await (await links('in-scope')).json();
+  assert.deepEqual(body.categories.map(c => c.label), ['Logs', 'Pods', 'Requests', 'Traces', 'Secrets', 'More']);
+  assert.ok(body.categories.every(c => !('icon' in c)));
 });
 
 // --- Argocd-Project-Name gate -------------------------------------------------
@@ -214,9 +296,7 @@ test('metrics links omit var-cluster entirely when CLUSTER_NAME is unset', async
   // An explicit `var-cluster=` would override the dashboard's own default selection;
   // the single-cluster default must leave the template var alone.
   const body = await (await links('in-scope')).json();
-  const metrics = body.categories.find(c => c.id === 'metrics');
-  assert.ok(metrics, 'expected a metrics category');
-  const url = metrics.links[0].url;
+  const url = body.categories.find(c => c.id === 'more').links.find(l => l.label === 'All metrics').url;
   assert.ok(!url.includes('var-cluster'), `var-cluster must be absent, got ${url}`);
   assert.ok(url.includes('var-namespace=tenant-b'), 'other template vars still render');
 });

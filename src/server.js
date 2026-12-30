@@ -158,9 +158,9 @@ const GRAFANA_K8S_POD_DASHBOARD = (process.env.GRAFANA_K8S_POD_DASHBOARD || '').
 // clusters that share namespace/workload names (otherwise the link is ambiguous).
 const CLUSTER_NAME = (process.env.CLUSTER_NAME || '').trim();
 
-// Static links surfaced under the "Other" category (constant across clusters, so
+// Static links surfaced under the "More" category (constant across clusters, so
 // they carry sensible GlueOps defaults but remain env-overridable per install).
-// A trimmed-empty value drops just that one link; both empty => no static Other links.
+// A trimmed-empty value drops just that one link; both empty => no static More links.
 const SUPPORT_URL = ((process.env.SUPPORT_URL ?? 'https://support.glueops.dev').trim());
 const DOCUMENTATION_URL = ((process.env.DOCUMENTATION_URL ?? 'https://docs.glueops.dev').trim());
 
@@ -553,14 +553,14 @@ function buildGrafanaMetricsUrl(namespace, workloadName, workloadType) {
 function buildGrafanaTracesUrl(namespace, workloadName) {
   if (!GRAFANA_BASE_URL || !workloadName) return '';
   if (GRAFANA_TEMPO_DS_UID) {
-    // Traces Drilldown. `nestedSetParent<0` is the plugin's own encoding for
-    // "root spans only" -- it is a fixed signal selector, not a workload filter.
-    // The workload filter is the resource attribute the view groups by.
+    // Traces Drilldown, opened on its list of requests. `kind=server` is the plugin's own
+    // value for "server spans". Its default, root spans only, shows nothing for an app
+    // that is called by another traced app.
     return buildGrafanaAppUrl('grafana-exploretraces-app', 'explore', {
       ...LAST_HOUR,
       timezone: 'browser',
       'var-ds': GRAFANA_TEMPO_DS_UID,
-      'var-primarySignal': 'nestedSetParent<0',
+      'var-primarySignal': 'kind=server',
       'var-filters': `resource.service.name|=|${stripFilterDelimiter(workloadName)}`,
       'var-metric': 'rate',
       'var-groupBy': 'resource.service.name',
@@ -568,7 +568,7 @@ function buildGrafanaTracesUrl(namespace, workloadName) {
       'var-latencyThreshold': '',
       'var-partialLatencyThreshold': '',
       'var-durationPercentiles': '0.9',
-      actionView: 'breakdown'
+      actionView: 'traceList'
     });
   }
   if (GRAFANA_TRACES_DASHBOARD) {
@@ -588,81 +588,42 @@ function buildGrafanaTracesUrl(namespace, workloadName) {
   return `${GRAFANA_BASE_URL}/explore?${params.toString()}`;
 }
 
-// Platform dashboards shipped with the OTEL monitoring stack. Each entry keys the
-// dashboard on the template variables that dashboard actually declares -- passing a
-// var a dashboard does not define is ignored by Grafana, but passing the wrong one
-// silently leaves the dashboard on its default selection, which reads as "no data".
-//
-//   APM Overview            (opentelemetry-apm)  var-app       <- label_values(service_name)
-//   Kubernetes Overview     (ee58kcteeir5sf)     var-namespace
-//   Kubernetes POD Overview (ce60j8f8umhhcc)     var-namespace, var-workload, var-pod
-//
-// Verified against the live dashboards: APM's var-app resolves from Prometheus
-// label_values(service_name), and POD Overview's var-workload resolves from
-// label_values(kube_pod_labels, label_app_kubernetes_io_name) -- both of which
-// carry the workload name verbatim on this platform.
-//
-// podName (optional) fills the POD Overview dashboard's var-pod so the link lands on
-// the newest pod (see getPodForWorkload). It is best-effort: when unknown
-// (pod read unavailable/denied, or no matching pod) var-pod is omitted and the dashboard
-// auto-selects a pod from the selected workload — the prior behavior.
-function buildPlatformDashboardLinks(namespace, workloadName, podName) {
-  if (!GRAFANA_BASE_URL) return [];
-  const links = [];
+// Platform dashboards shipped with the OTEL monitoring stack. Grafana silently ignores a
+// variable that a dashboard doesn't have, so each link sets only the ones it declares.
 
-  if (GRAFANA_APM_DASHBOARD && workloadName) {
-    const url = buildGrafanaDashboardUrl(GRAFANA_APM_DASHBOARD, {
-      ...LAST_HOUR,
-      orgId: '1',
-      'var-app': workloadName
-    });
-    // scope marks whether the link varies per workload (var-app) or only per
-    // namespace: the caller qualifies workload-scoped labels with the workload name
-    // and dedupes namespace-scoped links (identical across workloads) by URL.
-    if (url) links.push({ url, label: 'APM Overview', scope: 'workload' });
-  }
+// Pod Overview: restarts, CPU and memory. podName is the newest pod (see getPodForWorkload).
+// When it's unknown, var-pod is left out and the dashboard picks a pod of the workload itself.
+function buildGrafanaPodsUrl(namespace, workloadName, podName) {
+  if (!workloadName) return '';
+  return buildGrafanaDashboardUrl(GRAFANA_K8S_POD_DASHBOARD, {
+    ...LAST_HOUR,
+    orgId: '1',
+    timezone: 'browser',
+    refresh: '10s',
+    'var-datasource': GRAFANA_PROMETHEUS_DS_UID || 'default',
+    // Left out when unset: an empty value would override the dashboard's own default.
+    'var-cluster': CLUSTER_NAME || undefined,
+    'var-namespace': namespace || '',
+    'var-workload': workloadName,
+    'var-pod': podName || undefined
+  });
+}
 
-  if (GRAFANA_K8S_OVERVIEW_DASHBOARD && namespace) {
-    const url = buildGrafanaDashboardUrl(GRAFANA_K8S_OVERVIEW_DASHBOARD, {
-      ...LAST_HOUR,
-      orgId: '1',
-      'var-namespace': namespace
-    });
-    if (url) links.push({ url, label: 'Kubernetes Overview', scope: 'namespace' });
-  }
+// APM Overview: traffic, errors and speed.
+function buildGrafanaRequestsUrl(workloadName) {
+  if (!workloadName) return '';
+  return buildGrafanaDashboardUrl(GRAFANA_APM_DASHBOARD, { ...LAST_HOUR, orgId: '1', 'var-app': workloadName });
+}
 
-  if (GRAFANA_K8S_POD_DASHBOARD && workloadName) {
-    const url = buildGrafanaDashboardUrl(GRAFANA_K8S_POD_DASHBOARD, {
-      orgId: '1',
-      // A recent, auto-refreshing window so the pod view lands on live data rather
-      // than the dashboard's saved default range (matches the operator-facing URL).
-      from: 'now-5m',
-      to: 'now',
-      timezone: 'browser',
-      refresh: '10s',
-      'var-datasource': GRAFANA_PROMETHEUS_DS_UID || 'default',
-      // This dashboard declares var-cluster as a query variable; omit it rather
-      // than sending an empty value, which would override its own default.
-      'var-cluster': CLUSTER_NAME || undefined,
-      'var-namespace': namespace || '',
-      'var-workload': workloadName,
-      // var-pod is a single-value query variable resolving to a concrete pod name.
-      // We only set it when we resolved the newest pod for this workload; a
-      // regex or a stale name would select nothing. When unknown it is omitted
-      // (undefined => dropped by buildGrafanaDashboardUrl) and the dashboard
-      // auto-selects a live pod from the workload we already selected.
-      'var-pod': podName || undefined
-    });
-    if (url) links.push({ url, label: 'Kubernetes POD Overview', scope: 'workload' });
-  }
-
-  return links;
+// Kubernetes Overview: all apps in a namespace.
+function buildGrafanaNamespaceUrl(namespace) {
+  if (!namespace) return '';
+  return buildGrafanaDashboardUrl(GRAFANA_K8S_OVERVIEW_DASHBOARD, { ...LAST_HOUR, orgId: '1', 'var-namespace': namespace });
 }
 
 // Collapse links that resolve to the identical URL, keeping the first. Two workloads
-// with the same name in different namespaces (traces are keyed on name only) or a
-// namespace-scoped dashboard emitted once per workload would otherwise produce
-// byte-identical duplicate dropdown entries. Matches the vault-secrets category,
+// with the same name in different namespaces (traces are keyed on name only) would
+// otherwise produce byte-identical duplicate menu entries. Matches the vault-secrets category,
 // which already dedupes by URL.
 function dedupeLinksByUrl(links) {
   const byUrl = new Map();
@@ -672,33 +633,10 @@ function dedupeLinksByUrl(links) {
   return Array.from(byUrl.values());
 }
 
-// Assemble the dashboard links for a set of workloads (surfaced under the "Other"
-// category). A workload-scoped dashboard (APM var-app, POD var-workload) is distinct
-// per workload, so its label is qualified with the workload name when there are
-// several. A namespace-scoped dashboard (Kubernetes Overview) is identical across
-// workloads WITHIN a namespace (deduped by URL) but differs ACROSS namespaces, so it
-// is qualified with the namespace when workloads span several — otherwise two
-// distinct-namespace links would collide on one ambiguous "Kubernetes Overview" label.
-// Each workload may carry a resolved `pod` name (getPodForWorkload) that fills the POD
-// Overview var-pod. Pure + exported so the labeling rule is unit-testable.
-function buildDashboardCategoryLinks(workloads, destinationNamespace) {
-  const multipleWorkloads = workloads.length > 1;
-  const multipleNamespaces = new Set(workloads.map(w => w.namespace || destinationNamespace)).size > 1;
-  return dedupeLinksByUrl(workloads.flatMap(w => {
-    const ns = w.namespace || destinationNamespace;
-    return buildPlatformDashboardLinks(ns, w.name, w.pod).map(link => {
-      let label = link.label;
-      if (link.scope === 'workload' && multipleWorkloads) label = `${link.label} — ${w.name}`;
-      else if (link.scope === 'namespace' && multipleNamespaces) label = `${link.label} — ${ns}`;
-      return { url: link.url, label };
-    });
-  }));
-}
-
-// Static links for the "Other" category — constant, workload-independent destinations
+// Static links for the "More" category — constant, workload-independent destinations
 // (Support, Documentation). Empty entries are dropped so an operator can disable one by
 // setting its env var to "". Exported for unit testing the enable/disable behavior.
-function buildOtherStaticLinks() {
+function buildMoreStaticLinks() {
   return [
     { url: SUPPORT_URL, label: 'Support' },
     { url: DOCUMENTATION_URL, label: 'Documentation' }
@@ -945,7 +883,7 @@ function buildConfigRepoLinks(appObj) {
       const url = buildGitTreeUrl(repoUrl, revision, configPath);
       if (!url) return;
       links.push({
-        label: `Config (${configPath})`,
+        label: configPath,
         url
       });
     });
@@ -956,7 +894,8 @@ function buildConfigRepoLinks(appObj) {
     links.forEach(link => {
       if (!uniq.has(link.url)) uniq.set(link.url, link);
     });
-    return Array.from(uniq.values());
+    // Helm applies value files in order, so the last one is the most specific: the app's own folder.
+    return Array.from(uniq.values()).reverse();
   }
 
   // Same traversal guard as the valueFiles case above: a `spec.source.path` of
@@ -967,7 +906,7 @@ function buildConfigRepoLinks(appObj) {
   const revision = typeof direct.targetRevision === 'string' && direct.targetRevision.trim() !== '' ? direct.targetRevision : 'main';
   const url = buildGitTreeUrl(direct.repoURL, revision, directPath);
   if (!url) return [];
-  return [{ label: `Config (${directPath})`, url }];
+  return [{ label: directPath, url }];
 }
 
 // From a list of Application objects (as returned by per-namespace GETs), pick the
@@ -1072,6 +1011,13 @@ function workloadsFromAppStatus(appObj, destinationNamespace) {
   return workloads;
 }
 
+// Argo CD lists the app's resources and none of them runs pods.
+function hasNoWorkloads(appObj) {
+  const resources = appObj && appObj.status && Array.isArray(appObj.status.resources) ? appObj.status.resources : [];
+  return resources.length > 0 &&
+    !resources.some(r => r && (WORKLOAD_KIND_TYPES[r.kind] || r.kind === 'Pod' || r.kind === 'ReplicaSet'));
+}
+
 async function getRelatedExternalSecretLinks(namespace, appName) {
   if (!k8sCustomObjectsApi) return [];
   if (typeof namespace !== 'string' || namespace.trim() === '') return [];
@@ -1149,10 +1095,12 @@ function metadataMatchesApp(metadata, appName) {
 // Fallback workload discovery when status.resources[] is empty: list the workload
 // kinds in the destination namespace and match by instance label / exact name. Each
 // workload carries its kube "type" and namespace so callers can build type-aware links.
+// `complete` is false when a list failed, so "found nothing" isn't mistaken for "has nothing".
 async function getAppResources(namespace, appName) {
-  if (!k8sAppsApi) return [];
+  if (!k8sAppsApi) return { workloads: [], complete: false };
 
   const workloads = [];
+  let complete = true;
   const collect = async (listFn, type) => {
     try {
       const resp = await withTimeout(listFn(namespace), `list ${type}`);
@@ -1164,6 +1112,7 @@ async function getAppResources(namespace, appName) {
           }
         });
     } catch (err) {
+      complete = false;
       logDebug(`getAppResources ${type} lookup failed`, err.message);
     }
   };
@@ -1174,8 +1123,8 @@ async function getAppResources(namespace, appName) {
     collect(ns => k8sAppsApi.listNamespacedDaemonSet(ns), 'daemonset')
   ]);
 
-  logDebug('app resources queried', { namespace, appName, workloads });
-  return workloads;
+  logDebug('app resources queried', { namespace, appName, workloads, complete });
+  return { workloads, complete };
 }
 
 // Resolve the newest pod name for a workload, used only to fill the POD
@@ -1410,7 +1359,6 @@ app.get('/api/links', asyncHandler(async (req, res) => {
       categories: [{
         id: 'not-applicable',
         label: 'Not Applicable',
-        icon: 'ℹ️',
         status: 'empty',
         links: [],
         message: `The GlueOps links extension is not enabled for project "${projectName}"`
@@ -1477,7 +1425,7 @@ app.get('/api/links', asyncHandler(async (req, res) => {
   // Workload discovery: (1) prefer Argo's authoritative status.resources[];
   // (2) fall back to live listing on THIS cluster only; (3) last resort, infer from
   // the app name and flag the result as degraded so the UI/user isn't misled into
-  // trusting a guessed workload name.
+  // trusting a guessed workload name. An app that certainly has no workloads gets no guess.
   // status.resources[] can name resources in namespaces other than the (already
   // allow-list-gated) destination namespace. Bound every emitted namespace to
   // ALLOWED_DEST_NAMESPACES too, so a cross-namespace resource can't leak an
@@ -1486,11 +1434,14 @@ app.get('/api/links', asyncHandler(async (req, res) => {
   let workloads = workloadsFromAppStatus(appObj, destinationNamespace)
     .filter(w => isNamespaceAllowed(w.namespace, ALLOWED_DEST_NAMESPACES));
   let workloadsInferred = false;
+  let noWorkloads = false;
   // Also with only batch workloads: the app's service may come from an operator, which Argo CD doesn't list.
   if (workloads.every(w => BATCH_TYPES.has(w.type)) && !isRemoteDestination) {
-    workloads = [...await getAppResources(destinationNamespace, appName), ...workloads];
+    const live = await getAppResources(destinationNamespace, appName);
+    workloads = [...live.workloads, ...workloads];
+    noWorkloads = workloads.length === 0 && live.complete && trimmedDestNamespace !== '' && hasNoWorkloads(appObj);
   }
-  if (workloads.length === 0) {
+  if (workloads.length === 0 && !noWorkloads) {
     workloads = [{ name: appName, type: 'deployment', namespace: destinationNamespace }];
     workloadsInferred = true;
     warnings.push('workload names could not be discovered; links use the application name as a best-effort guess');
@@ -1500,7 +1451,7 @@ app.get('/api/links', asyncHandler(async (req, res) => {
   // Resolve the newest pod per workload to fill the POD Overview var-pod. Only worth
   // doing when that dashboard is configured and the destination is on THIS cluster
   // (pods for a remote destination aren't visible here). Best-effort: getPodForWorkload
-  // returns '' on any failure/denial, and buildPlatformDashboardLinks omits var-pod for
+  // returns '' on any failure/denial, and buildGrafanaPodsUrl omits var-pod for
   // an empty pod — so this never blocks or breaks the links, it only enriches them.
   // Done concurrently, each already timeout-bounded, so it adds at most one timeout.
   if (GRAFANA_BASE_URL && GRAFANA_K8S_POD_DASHBOARD && !isRemoteDestination && !workloadsInferred) {
@@ -1521,71 +1472,46 @@ app.get('/api/links', asyncHandler(async (req, res) => {
 
   const workloadStatus = workloadsInferred ? 'degraded' : 'ok';
   const categories = [];
-  // Grafana dashboards go under "Other" alongside the static Support/Documentation
-  // links; collected here so the category can be emitted once, below, even when
-  // Grafana is unset (static links still apply).
-  let dashboardLinks = [];
+  const linksFor = (items, urlOf) => dedupeLinksByUrl(items
+    .map(w => ({ url: urlOf(w, w.namespace || destinationNamespace), label: w.name }))
+    .filter(link => link.url));
+  const addWorkloadCategory = (id, label, links) => {
+    if (links.length > 0) categories.push({ id, label, status: workloadStatus, links });
+  };
 
+  // The panel shows the categories in this order.
   if (GRAFANA_BASE_URL) {
     // Without the Application, the namespace is only a guess that could hide the logs.
-    const logsLinks = dedupeLinksByUrl(workloads
-      .map(w => ({ url: buildGrafanaLogsUrl(appObj ? w.namespace || destinationNamespace : '', w.name, w.type), label: w.name }))
-      .filter(link => link.url));
-    if (logsLinks.length > 0) {
-      categories.push({ id: 'logs', label: 'Logs', icon: '📋', status: workloadStatus, links: logsLinks });
-    }
-
-    const tracesLinks = dedupeLinksByUrl(services
-      .map(w => ({ url: buildGrafanaTracesUrl(w.namespace || destinationNamespace, w.name), label: w.name }))
-      .filter(link => link.url));
-    if (tracesLinks.length > 0) {
-      categories.push({ id: 'traces', label: 'Traces', icon: '⏱️', status: workloadStatus, links: tracesLinks });
-    }
-
-    const metricsLinks = dedupeLinksByUrl(services
-      .map(w => ({ url: buildGrafanaMetricsUrl(w.namespace || destinationNamespace, w.name, w.type), label: w.name }))
-      .filter(link => link.url));
-    if (metricsLinks.length > 0) {
-      categories.push({ id: 'metrics', label: 'Metrics', icon: '📈', status: workloadStatus, links: metricsLinks });
-    }
-
-    dashboardLinks = buildDashboardCategoryLinks(services, destinationNamespace);
-  }
-
-  // "Other": Grafana dashboards (workload-derived) followed by the static, cluster-wide
-  // Support/Documentation links. Emitted whenever either is present, so the static
-  // links show even on clusters without Grafana. Deduped by URL for consistency with
-  // the other categories. Status reflects dashboard-link provenance only (static links
-  // are always ok), matching the previous Dashboards category's status semantics.
-  const otherLinks = dedupeLinksByUrl([...dashboardLinks, ...buildOtherStaticLinks()]);
-  if (otherLinks.length > 0) {
-    categories.push({ id: 'other', label: 'Other', icon: '🔗', status: workloadStatus, links: otherLinks });
+    addWorkloadCategory('logs', 'Logs', linksFor(workloads, (w, ns) => buildGrafanaLogsUrl(appObj ? ns : '', w.name, w.type)));
+    addWorkloadCategory('pods', 'Pods', linksFor(services, (w, ns) => buildGrafanaPodsUrl(ns, w.name, w.pod)));
+    addWorkloadCategory('requests', 'Requests', linksFor(services, w => buildGrafanaRequestsUrl(w.name)));
+    addWorkloadCategory('traces', 'Traces', linksFor(services, (w, ns) => buildGrafanaTracesUrl(ns, w.name)));
   }
 
   if (VAULT_BASE_URL) {
-    const secretMap = new Map();
-    [...externalSecretLinks, ...configExternalSecretLinks].forEach(link => {
-      if (link && link.url && !secretMap.has(link.url)) secretMap.set(link.url, link);
-    });
-    const secretLinks = Array.from(secretMap.values());
+    const secretLinks = dedupeLinksByUrl([...externalSecretLinks, ...configExternalSecretLinks]);
     categories.push({
       id: 'vault-secrets',
       label: 'Secrets',
       count: secretLinks.length,
-      icon: '🔐',
       status: secretLinks.length > 0 ? 'ok' : 'empty',
       links: secretLinks
     });
   }
 
   if (configRepoLinks.length > 0) {
-    categories.push({
-      id: 'deployment-config',
-      label: 'Config Repo',
-      icon: '⚙️',
-      status: 'ok',
-      links: configRepoLinks
-    });
+    categories.push({ id: 'deployment-config', label: 'Config', status: 'ok', links: configRepoLinks });
+  }
+
+  const metricsLinks = GRAFANA_BASE_URL ? linksFor(services, (w, ns) => buildGrafanaMetricsUrl(ns, w.name, w.type)) : [];
+  const moreLinks = [
+    // Only the Application's own destination: destinationNamespace can be a fallback.
+    { url: buildGrafanaNamespaceUrl(trimmedDestNamespace), label: `All apps in ${trimmedDestNamespace}` },
+    ...metricsLinks.map(link => ({ url: link.url, label: metricsLinks.length > 1 ? `All metrics: ${link.label}` : 'All metrics' })),
+    ...buildMoreStaticLinks()
+  ].filter(link => link.url);
+  if (moreLinks.length > 0) {
+    categories.push({ id: 'more', label: 'More', status: 'ok', links: moreLinks });
   }
 
   // Always emit a `links` array on every category (including this empty state) so
@@ -1594,7 +1520,6 @@ app.get('/api/links', asyncHandler(async (req, res) => {
     categories.push({
       id: 'unconfigured',
       label: 'No Services Configured',
-      icon: '⚠️',
       status: 'empty',
       links: [],
       message: 'No external services (Grafana, Vault, etc.) are configured'
@@ -1805,9 +1730,10 @@ module.exports = {
   buildGrafanaLogsUrl,
   buildGrafanaMetricsUrl,
   buildGrafanaTracesUrl,
-  buildPlatformDashboardLinks,
-  buildDashboardCategoryLinks,
-  buildOtherStaticLinks,
+  buildGrafanaPodsUrl,
+  buildGrafanaRequestsUrl,
+  buildGrafanaNamespaceUrl,
+  buildMoreStaticLinks,
   escapeRegexLiteral,
   dedupeLinksByUrl,
   __setK8sClientsForTest

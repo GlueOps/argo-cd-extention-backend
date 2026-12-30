@@ -61,7 +61,8 @@ Workload names are taken from the Application's authoritative
 `status.resources[]`. If that has no long-running workload, the app also live-lists
 workloads in the destination namespace, and only as a last resort infers a single
 workload from the app name — in which case the affected categories are marked
-`status: "degraded"` and a top-level `warnings[]` entry is added.
+`status: "degraded"` and a top-level `warnings[]` entry is added. An app that certainly
+runs no pods gets no workload links instead of guessed ones.
 
 **Response**
 
@@ -73,7 +74,6 @@ workload from the app name — in which case the affected categories are marked
     {
       "id": "logs",
       "label": "Logs",
-      "icon": "📋",
       "status": "ok",
       "links": [
         { "url": "https://grafana.example.com/d/<logs-uid>?orgId=1&var-workload=checkout-web&var-search=", "label": "checkout-web" }
@@ -82,7 +82,6 @@ workload from the app name — in which case the affected categories are marked
     {
       "id": "vault-secrets",
       "label": "Secrets",
-      "icon": "🔐",
       "status": "empty",
       "count": 0,
       "links": []
@@ -98,14 +97,13 @@ Response contract notes for UI consumers:
 - Every category always has a `links` array (possibly empty) — safe to `.map()`.
 - Category `status` is one of `ok` | `degraded` | `empty`.
 - `vault-secrets` includes a numeric `count`.
-- For the `logs`, `metrics` and `traces` categories, one link is emitted **per
+- The categories come in the order to show them: `logs`, `pods`, `requests`, `traces`,
+  `vault-secrets`, `deployment-config`, `more`.
+- For the `logs`, `pods`, `requests` and `traces` categories, one link is emitted **per
   discovered workload** and `label` is the workload name. CronJobs, Jobs and KEDA
-  ScaledJobs only get a `logs` link. The `dashboards` category
-  emits platform-dashboard links whose labels are the dashboard names, not the workload
-  name: per-workload dashboards (`APM Overview`, `Kubernetes POD Overview`) are suffixed
-  with the workload name when more than one workload is discovered, while the
-  namespace-scoped `Kubernetes Overview` is emitted once per namespace (deduped by URL)
-  and suffixed with the namespace only when workloads span more than one.
+  ScaledJobs only get a `logs` link.
+- `more` has `All apps in <namespace>`, `All metrics` (`All metrics: <workload>` when there
+  are several), `Support` and `Documentation`.
 - Error responses use `{ "status": "error", "errorType": "...", "error": "..." }`.
 - Responses are `Cache-Control: no-store`; `/api/links` sets
   `Vary: Argocd-Application-Name, Argocd-Project-Name` and the proxy routes set
@@ -131,10 +129,10 @@ Response contract notes for UI consumers:
 | `GRAFANA_LOKI_DS_UID` | — | Loki datasource UID; set ⇒ logs link to the Grafana **Logs Drilldown** app instead of the classic dashboard. |
 | `GRAFANA_PROMETHEUS_DS_UID` | — | Prometheus datasource UID; set ⇒ metrics link to the **Metrics Drilldown** app. |
 | `GRAFANA_TEMPO_DS_UID` | — | Tempo datasource UID; set ⇒ traces link to the **Traces Drilldown** app. |
-| `GRAFANA_APM_DASHBOARD` | — | APM Overview dashboard UID (`dashboards` category); unset ⇒ link dropped. |
-| `GRAFANA_K8S_OVERVIEW_DASHBOARD` | — | Kubernetes Overview dashboard UID; unset ⇒ link dropped. |
-| `GRAFANA_K8S_POD_DASHBOARD` | — | Kubernetes POD Overview dashboard UID; unset ⇒ link dropped. |
-| `CLUSTER_NAME` | — | Value for the metrics dashboard's `var-cluster` and the POD Overview dashboard (set when one Grafana serves multiple clusters). |
+| `GRAFANA_APM_DASHBOARD` | — | APM Overview dashboard UID (**Requests**); unset ⇒ link dropped. |
+| `GRAFANA_K8S_OVERVIEW_DASHBOARD` | — | Kubernetes Overview dashboard UID (**All apps in**, under **More**); unset ⇒ link dropped. |
+| `GRAFANA_K8S_POD_DASHBOARD` | — | Pod Overview dashboard UID (**Pods**); unset ⇒ link dropped. |
+| `CLUSTER_NAME` | — | Value for the metrics dashboard's `var-cluster` and the Pod Overview dashboard (set when one Grafana serves multiple clusters). |
 | `VAULT_BASE_URL` | — | Enables Vault secret links (from ExternalSecret `remoteRef.key`). |
 | `DEPLOYMENT_CONFIG_REPO_URL` | — | Scopes value-file reads for **config-derived Vault secret links** (confused-deputy guard: only value files in this repo are fetched). Config-repo links themselves come from the Application's own `spec.sources[].repoURL` and are emitted regardless. Unset ⇒ config-file-derived Vault links are silently dropped (the live-ExternalSecret path is unaffected). |
 | `CONFIG_REPO_LOCAL_ROOT` | — | Optional local checkout of the config repo (reads are confined to this root). |
