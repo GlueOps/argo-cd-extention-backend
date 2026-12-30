@@ -1,0 +1,5 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": "release-please bumps this repo's own image in manifests/. A digest pinned there would not match the new tag and fail the release.",
+  "ignoreDeps": ["ghcr.io/glueops/argocd-extension-backend-api"]
+}

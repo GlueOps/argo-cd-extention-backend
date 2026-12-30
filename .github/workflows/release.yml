@@ -41,7 +41,7 @@ jobs:
           set -euo pipefail
           pkg_version="v$(node -p "require('./package.json').version")"
           if [ "$pkg_version" != "$RELEASE_TAG" ]; then
-            echo "::error::release tag '$RELEASE_TAG' does not match package.json version '$pkg_version'. Bump package.json (or retag) so the image tag, SBOM and provenance agree."
+            echo "::error::release tag '$RELEASE_TAG' does not match package.json version '$pkg_version'. Bump package.json so the image tag, SBOM and provenance agree."
             exit 1
           fi
           echo "release tag and package.json agree: $pkg_version"
