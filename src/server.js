@@ -1473,8 +1473,9 @@ app.get('/api/links', asyncHandler(async (req, res) => {
   let workloads = workloadsFromAppStatus(appObj, destinationNamespace)
     .filter(w => isNamespaceAllowed(w.namespace, ALLOWED_DEST_NAMESPACES));
   let workloadsInferred = false;
-  if (workloads.length === 0 && !isRemoteDestination) {
-    workloads = await getAppResources(destinationNamespace, appName);
+  // Also with only batch workloads: the app's service may come from an operator, which Argo CD doesn't list.
+  if (workloads.every(w => BATCH_TYPES.has(w.type)) && !isRemoteDestination) {
+    workloads = [...await getAppResources(destinationNamespace, appName), ...workloads];
   }
   if (workloads.length === 0) {
     workloads = [{ name: appName, type: 'deployment', namespace: destinationNamespace }];
@@ -1513,8 +1514,9 @@ app.get('/api/links', asyncHandler(async (req, res) => {
   let dashboardLinks = [];
 
   if (GRAFANA_BASE_URL) {
+    // Without the Application, the namespace is only a guess that could hide the logs.
     const logsLinks = dedupeLinksByUrl(workloads
-      .map(w => ({ url: buildGrafanaLogsUrl(w.namespace || destinationNamespace, w.name, w.type), label: w.name }))
+      .map(w => ({ url: buildGrafanaLogsUrl(appObj ? w.namespace || destinationNamespace : '', w.name, w.type), label: w.name }))
       .filter(link => link.url));
     if (logsLinks.length > 0) {
       categories.push({ id: 'logs', label: 'Logs', icon: '📋', status: workloadStatus, links: logsLinks });

@@ -58,7 +58,7 @@ Do **not** expose this Service via an Ingress/LoadBalancer.
 **Behavior**
 
 Workload names are taken from the Application's authoritative
-`status.resources[]`. If that is empty, the app falls back to live-listing
+`status.resources[]`. If that has no long-running workload, the app also live-lists
 workloads in the destination namespace, and only as a last resort infers a single
 workload from the app name — in which case the affected categories are marked
 `status: "degraded"` and a top-level `warnings[]` entry is added.

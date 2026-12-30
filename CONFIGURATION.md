@@ -181,7 +181,7 @@ The backend intentionally does **not** need `secrets` or `pods` permissions.
 ## Workload discovery & degraded responses
 
 Workload names come from the Application's `status.resources[]` (authoritative). When
-that is empty the backend live-lists workloads in the destination namespace; if that
+that has no long-running workload the backend also live-lists the destination namespace; if that
 also finds nothing it infers a single workload from the app name. Inferred results are
 flagged `status: "degraded"` at both the category and top level, with a `warnings[]`
 entry, so the UI can distinguish confirmed from guessed links. Applications targeting a
