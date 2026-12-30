@@ -161,7 +161,7 @@ test('a skipped project (glueops-core) returns 200 with a not-applicable state a
   assert.equal(body.status, 'ok');
   assert.deepEqual(body.categories.map(c => c.id), ['not-applicable']);
   assert.deepEqual(body.categories[0].links, []);
-  assert.ok(!JSON.stringify(body).includes('grafana.example.com'), 'no tenant links leak on a skipped project');
+  assert.ok(!JSON.stringify(body).includes('grafana'), 'no tenant links leak on a skipped project');
 });
 
 test('a non-skipped project is served normally (the skip is exact-match, not a prefix)', async () => {

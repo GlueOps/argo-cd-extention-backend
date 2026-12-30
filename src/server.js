@@ -288,6 +288,13 @@ function isRemoteCluster(destination) {
   return !IN_CLUSTER_SERVERS.has(server);
 }
 
+// A loop, because /\/+$/ gets slow on a string with very many slashes.
+function stripTrailingSlashes(value) {
+  let end = value.length;
+  while (end > 0 && value[end - 1] === '/') end -= 1;
+  return value.slice(0, end);
+}
+
 function normalizeGitRepoUrl(repoUrl) {
   if (typeof repoUrl !== 'string') return '';
   // Strip trailing slashes BEFORE the ".git" suffix. Argo CD treats "repo",
@@ -297,7 +304,7 @@ function normalizeGitRepoUrl(repoUrl) {
   // Vault link is silently dropped for that (legitimate) repoURL spelling. Match
   // ".git" case-insensitively for the same reason. Trim first so a whitespace-padded
   // spec.source.repoURL normalizes consistently too.
-  return repoUrl.trim().replace(/\/+$/, '').replace(/\.git$/i, '').replace(/\/+$/, '');
+  return stripTrailingSlashes(stripTrailingSlashes(repoUrl.trim()).replace(/\.git$/i, ''));
 }
 
 // Compare two git repo URLs for identity. GitHub owner/repo are case-insensitive and
