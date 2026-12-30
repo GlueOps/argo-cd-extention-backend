@@ -412,7 +412,7 @@ function buildGitHubContentsApiUrl(repoUrl, revision, relativePath) {
 
 function buildVaultSecretUrl(secretPath) {
   if (!VAULT_BASE_URL || typeof secretPath !== 'string') return '';
-  const trimmedPath = secretPath.trim().replace(/^secret\//, '').replace(/^\/+|\/+$/g, '');
+  const trimmedPath = stripTrailingSlashes(secretPath.trim().replace(/^secret\//, '').replace(/^\/+/, ''));
   if (!trimmedPath) return '';
   // A remoteRef.key never legitimately contains "." / ".." segments; reject them so
   // the emitted Vault UI link can't render a traversal (`../`) — consistent with the
@@ -703,7 +703,7 @@ function buildOtherStaticLinks() {
 }
 
 function labelFromSecretPath(secretPath) {
-  return typeof secretPath === 'string' ? secretPath.trim().replace(/^secret\//, '').replace(/^\/+|\/+$/g, '') : '';
+  return typeof secretPath === 'string' ? stripTrailingSlashes(secretPath.trim().replace(/^secret\//, '').replace(/^\/+/, '')) : '';
 }
 
 function buildSourceRefs(appObj) {
