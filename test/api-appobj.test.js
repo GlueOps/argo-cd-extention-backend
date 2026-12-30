@@ -144,7 +144,6 @@ test('a CronJob next to a Deployment only gets a Logs link', async () => {
   assert.deepEqual(labels('other').filter(l => l.startsWith('APM')), ['APM Overview']);
   const cron = new URL(body.categories.find(c => c.id === 'logs').links[1].url).searchParams;
   assert.deepEqual(cron.getAll('var-filters'), ['service_name|=|web-nightly', 'k8s_namespace_name|=|tenant-b']);
-  assert.equal(cron.get('from'), 'now-7d');
 });
 
 test('a service made by an operator keeps its links when Argo CD only lists a CronJob', async () => {

@@ -416,6 +416,9 @@ function buildVaultSecretUrl(secretPath) {
   return `${VAULT_BASE_URL}/ui/vault/secrets/secret/show/${encodePathSegments(trimmedPath)}`;
 }
 
+// No Grafana link shows more than the last hour. Set it on every link: without it, a dashboard opens with its own default.
+const LAST_HOUR = { from: 'now-1h', to: 'now' };
+
 // Build a Grafana dashboard URL from a configured "<uid>" or "<uid>/<slug>" path and a set
 // of template vars. Returns '' when Grafana or the dashboard path is unset.
 function buildGrafanaDashboardUrl(dashboardPath, vars) {
@@ -480,15 +483,14 @@ function buildGrafanaLogsUrl(namespace, workloadName, workloadType) {
     const filters = [`service_name|=|${service}`];
     if (namespace) filters.push(`k8s_namespace_name|=|${stripFilterDelimiter(namespace)}`);
     return buildGrafanaAppUrl('grafana-lokiexplore-app', `explore/service/${encodeURIComponent(service)}/logs`, {
-      // Batch workloads may have run days ago.
-      from: BATCH_TYPES.has(workloadType) ? 'now-7d' : 'now-1h',
-      to: 'now',
+      ...LAST_HOUR,
       timezone: 'browser',
       'var-ds': GRAFANA_LOKI_DS_UID,
       'var-filters': filters
     });
   }
   return buildGrafanaDashboardUrl(GRAFANA_LOGS_DASHBOARD, {
+    ...LAST_HOUR,
     orgId: '1',
     'var-workload': workloadName,
     'var-search': ''
@@ -506,8 +508,7 @@ function buildGrafanaMetricsUrl(namespace, workloadName, workloadType) {
     // varies slightly from the workload still matches.
     const containerFilter = `container|=~|${escapeRegexLiteral(stripFilterDelimiter(workloadName))}`;
     return buildGrafanaAppUrl('grafana-metricsdrilldown-app', 'drilldown', {
-      from: 'now-1h',
-      to: 'now',
+      ...LAST_HOUR,
       timezone: 'browser',
       'var-ds': GRAFANA_PROMETHEUS_DS_UID,
       'var-metrics_filters': containerFilter,
@@ -524,6 +525,7 @@ function buildGrafanaMetricsUrl(namespace, workloadName, workloadType) {
     });
   }
   return buildGrafanaDashboardUrl(GRAFANA_METRICS_DASHBOARD, {
+    ...LAST_HOUR,
     'var-datasource': 'default',
     // Omit var-cluster entirely when CLUSTER_NAME is unset rather than emitting an
     // empty `var-cluster=`: an explicit empty value overrides the dashboard's own
@@ -547,8 +549,7 @@ function buildGrafanaTracesUrl(namespace, workloadName) {
     // "root spans only" -- it is a fixed signal selector, not a workload filter.
     // The workload filter is the resource attribute the view groups by.
     return buildGrafanaAppUrl('grafana-exploretraces-app', 'explore', {
-      from: 'now-30m',
-      to: 'now',
+      ...LAST_HOUR,
       timezone: 'browser',
       'var-ds': GRAFANA_TEMPO_DS_UID,
       'var-primarySignal': 'nestedSetParent<0',
@@ -564,6 +565,7 @@ function buildGrafanaTracesUrl(namespace, workloadName) {
   }
   if (GRAFANA_TRACES_DASHBOARD) {
     return buildGrafanaDashboardUrl(GRAFANA_TRACES_DASHBOARD, {
+      ...LAST_HOUR,
       orgId: '1',
       'var-namespace': namespace || '',
       'var-service': workloadName,
@@ -602,6 +604,7 @@ function buildPlatformDashboardLinks(namespace, workloadName, podName) {
 
   if (GRAFANA_APM_DASHBOARD && workloadName) {
     const url = buildGrafanaDashboardUrl(GRAFANA_APM_DASHBOARD, {
+      ...LAST_HOUR,
       orgId: '1',
       'var-app': workloadName
     });
@@ -613,6 +616,7 @@ function buildPlatformDashboardLinks(namespace, workloadName, podName) {
 
   if (GRAFANA_K8S_OVERVIEW_DASHBOARD && namespace) {
     const url = buildGrafanaDashboardUrl(GRAFANA_K8S_OVERVIEW_DASHBOARD, {
+      ...LAST_HOUR,
       orgId: '1',
       'var-namespace': namespace
     });

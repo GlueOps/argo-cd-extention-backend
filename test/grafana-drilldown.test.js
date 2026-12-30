@@ -35,9 +35,17 @@ test('logs link opens the log lines of one workload in one namespace', () => {
   assert.equal(p.get('from'), 'now-1h');
 });
 
-test('logs link of batch workloads looks back 7 days', () => {
-  for (const type of ['cronjob', 'job', 'scaledjob']) {
-    assert.equal(paramsOf(buildGrafanaLogsUrl('nonprod', 'report', type)).get('from'), 'now-7d', type);
+test('no Grafana link shows more than the last hour', () => {
+  const urls = [
+    ...['deployment', 'cronjob'].map(type => buildGrafanaLogsUrl('nonprod', 'checkout', type)),
+    buildGrafanaMetricsUrl('nonprod', 'checkout', 'deployment'),
+    buildGrafanaTracesUrl('nonprod', 'checkout'),
+    ...buildPlatformDashboardLinks('nonprod', 'checkout').map(l => l.url)
+  ];
+  assert.equal(urls.length, 7);
+  for (const url of urls) {
+    assert.match(paramsOf(url).get('from'), /^now-(1h|5m)$/, url);
+    assert.equal(paramsOf(url).get('to'), 'now', url);
   }
 });
 

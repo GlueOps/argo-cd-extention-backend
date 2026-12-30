@@ -21,6 +21,8 @@ the workload discovered for the application — not by ad-hoc dashboard names.
 Set `CLUSTER_NAME` when a single Grafana serves multiple clusters that share
 namespace/workload names, so the metrics `var-cluster` is unambiguous.
 
+Every Grafana link opens the last hour at most.
+
 #### Grafana Drilldown apps
 
 Newer Grafana ships Logs/Metrics/Traces **Drilldown** as app plugins, served from
@@ -58,8 +60,7 @@ Two things worth knowing before setting them:
   the time off Job names (`report-29412345` becomes `report`), and the link does the same;
   the pattern in `logServiceName` must stay equal to the collector's.
 
-CronJobs, Jobs and KEDA ScaledJobs only get a Logs link, covering the last 7 days instead
-of the last hour. Runs that Argo CD doesn't track itself, such as the Jobs of a CronJob,
+CronJobs, Jobs and KEDA ScaledJobs only get a Logs link. Runs that Argo CD doesn't track itself, such as the Jobs of a CronJob,
 are included in the link of their CronJob.
 
 #### Platform dashboards
