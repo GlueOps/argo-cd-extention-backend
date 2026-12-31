@@ -125,12 +125,12 @@ const GRAFANA_METRICS_DASHBOARD = ((process.env.GRAFANA_METRICS_DASHBOARD || '')
 // traces dashboard UID to get a real dashboard link; otherwise traces falls back to Explore.
 const GRAFANA_TRACES_DASHBOARD = (process.env.GRAFANA_TRACES_DASHBOARD || '').trim().replace(/^\/+|\/+$/g, '');
 
-// --- Grafana Drilldown apps -------------------------------------------------
-// Grafana ships Logs/Metrics/Traces Drilldown as *app plugins*, served under
+// --- Grafana Drilldown and Explore ------------------------------------------
+// Grafana ships Logs/Metrics Drilldown as *app plugins*, served under
 // /a/<plugin-id>/... rather than as classic /d/<uid> dashboards. When the
 // datasource UID for a signal is configured below, that signal links to its
-// Drilldown app; otherwise it falls back to the classic dashboard above, so a
-// cluster that has not rolled out the plugins keeps working.
+// Drilldown app, or to Explore for traces; otherwise it falls back to the classic
+// dashboard above, so a cluster that has not rolled out the plugins keeps working.
 //
 // These are datasource UIDs, NOT dashboard UIDs. All default to EMPTY, which is
 // deliberate: the Drilldown plugins are only present on clusters running the OTEL
@@ -549,7 +549,7 @@ function buildGrafanaMetricsUrl(namespace, workloadName, workloadType) {
     // default/current selection, whereas omitting the param leaves it alone. This is
     // what makes the documented "leave unset for single-cluster Grafana" case work.
     'var-cluster': CLUSTER_NAME || undefined,
-    'var-namespace': namespace || '',
+    'var-namespace': namespace || undefined,
     'var-type': workloadType || 'deployment',
     'var-workload': workloadName,
     orgId: '1',
@@ -594,7 +594,7 @@ function buildGrafanaTracesUrl(namespace, workloadName) {
     return buildGrafanaDashboardUrl(GRAFANA_TRACES_DASHBOARD, {
       ...LAST_HOUR,
       orgId: '1',
-      'var-namespace': namespace || '',
+      'var-namespace': namespace || undefined,
       'var-service': workloadName,
       'var-workload': workloadName
     });

@@ -11,7 +11,6 @@ process.env.ALLOWED_DEST_NAMESPACES = 'tenant-b';
 // letting the cross-namespace-filter test observe whether a namespace leaks.
 process.env.GRAFANA_BASE_URL = 'https://grafana.example.com';
 process.env.GRAFANA_LOKI_DS_UID = 'loki';
-process.env.GRAFANA_TEMPO_DS_UID = 'tempo';
 process.env.GRAFANA_APM_DASHBOARD = 'apm-overview';
 process.env.GRAFANA_K8S_POD_DASHBOARD = 'kubernetes-pod-overview';
 process.env.GRAFANA_K8S_OVERVIEW_DASHBOARD = 'kubernetes-overview';
@@ -155,11 +154,9 @@ test('an unresolvable Application degrades to 200 (not a spurious dest-namespace
   const body = await res.json();
   assert.equal(body.status, 'degraded');
   assert.ok(body.warnings.some(w => /could not be resolved/.test(w)), 'expected a best-effort warning');
-  // The workload's namespace is unknown, so the links must not filter on a guess.
+  // The workload's namespace is unknown, so the Logs link must not filter on a guess.
   const logs = new URL(body.categories.find(c => c.id === 'logs').links[0].url).searchParams;
   assert.deepEqual(logs.getAll('var-filters'), ['service_name|=|does-not-exist']);
-  const traces = new URL(body.categories.find(c => c.id === 'traces').links[0].url).searchParams;
-  assert.doesNotMatch(traces.get('panes'), /namespace/);
   assert.deepEqual(labelsOf(body, 'more'), ['All metrics', 'Support', 'Documentation']);
 });
 
