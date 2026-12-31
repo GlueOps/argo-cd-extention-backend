@@ -61,6 +61,7 @@ const APPS = {
   'only-scaledjob': appObj('only-scaledjob', 'tenant-b', [{ kind: 'ScaledJob', name: 'consumer', namespace: 'tenant-b' }]),
   'only-rollout': appObj('only-rollout', 'tenant-b', [{ kind: 'Rollout', name: 'canary', namespace: 'tenant-b' }]),
   'only-pod': appObj('only-pod', 'tenant-b', [{ kind: 'Pod', name: 'debug', namespace: 'tenant-b' }]),
+  'only-replicaset': appObj('only-replicaset', 'tenant-b', [{ kind: 'ReplicaSet', name: 'pinned', namespace: 'tenant-b' }]),
   'no-workload': {
     metadata: { namespace: 'argocd', name: 'no-workload' },
     spec: {
@@ -219,7 +220,7 @@ test('an app that certainly runs no pods gets no guessed links', async () => {
 });
 
 test('the guess stays when the app may run pods after all', async () => {
-  for (const name of ['not-synced', 'elsewhere', 'only-pod', 'remote']) {
+  for (const name of ['not-synced', 'elsewhere', 'only-pod', 'only-replicaset', 'remote']) {
     const body = await (await links(name)).json();
     for (const id of GUESSED) assert.deepEqual(labelsOf(body, id), [name], `${name} ${id}`);
     assert.equal(body.status, 'degraded', name);

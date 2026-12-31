@@ -5,9 +5,10 @@
 // link. Env is read at module load, so it is set before requiring the server. A
 // dedicated file keeps GRAFANA_K8S_POD_DASHBOARD isolated from the other suites.
 process.env.ALLOWED_APP_NAMESPACES = 'argocd';
-process.env.ALLOWED_DEST_NAMESPACES = 'tenant-b';
+process.env.ALLOWED_DEST_NAMESPACES = 'tenant-b,argocd';
 process.env.GRAFANA_BASE_URL = 'https://grafana.example.com';
 process.env.GRAFANA_K8S_POD_DASHBOARD = 'kubernetes-pod-overview';
+process.env.GRAFANA_K8S_OVERVIEW_DASHBOARD = 'kubernetes-overview';
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -21,13 +22,21 @@ const APP = {
   status: { resources: [{ kind: 'Deployment', name: 'checkout', namespace: 'tenant-b' }] }
 };
 
+// Without a destination namespace, the backend looks in the Application's own one.
+const NO_NAMESPACE = {
+  metadata: { namespace: 'argocd', name: 'no-namespace' },
+  spec: { destination: {} },
+  status: { resources: [{ kind: 'ConfigMap', name: 'settings', namespace: 'tenant-b' }] }
+};
+const APPS = { checkout: APP, 'no-namespace': NO_NAMESPACE };
+
 let httpServer, base, capturedLabelSelector, podError;
 
 before(async () => {
   __setK8sClientsForTest({
     customObjectsApi: {
       getNamespacedCustomObject: async (_g, _v, ns, _p, name) =>
-        (ns === 'argocd' && name === 'checkout') ? { body: APP } : (() => { const e = new Error('nf'); e.statusCode = 404; throw e; })(),
+        (ns === 'argocd' && APPS[name]) ? { body: APPS[name] } : (() => { const e = new Error('nf'); e.statusCode = 404; throw e; })(),
       listNamespacedCustomObject: async () => ({ body: { items: [] } }),
       listClusterCustomObject: async () => ({ body: { items: [] } })
     },
@@ -63,8 +72,8 @@ function podOverviewUrl(body) {
   return new URL(pods.links[0].url).searchParams;
 }
 
-async function getLinks() {
-  const res = await fetch(`${base}/api/links`, { headers: { 'Argocd-Application-Name': 'argocd:checkout' } });
+async function getLinks(name = 'checkout') {
+  const res = await fetch(`${base}/api/links`, { headers: { 'Argocd-Application-Name': `argocd:${name}` } });
   assert.equal(res.status, 200);
   return res.json();
 }
@@ -95,4 +104,10 @@ test('a denied/failed pod list degrades gracefully: var-pod omitted, link still 
   // The rest of the link is intact (dashboard auto-selects a pod).
   assert.equal(p.get('var-workload'), 'checkout');
   podError = false;
+});
+
+test('an app without a destination namespace keeps the guess and gets no "All apps in" link', async () => {
+  const body = await getLinks('no-namespace');
+  assert.ok(body.categories.some(c => c.id === 'pods'));
+  assert.deepEqual(body.categories.find(c => c.id === 'more').links.map(l => l.label), ['All metrics', 'Support', 'Documentation']);
 });
