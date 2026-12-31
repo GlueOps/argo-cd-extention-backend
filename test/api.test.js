@@ -52,21 +52,21 @@ test('GET /api/links sets no-store + Vary and always returns a links array per c
   const body = await res.json();
   // App unresolved (no in-cluster client) => degraded. No Grafana/Vault configured, but
   // the static Support/Documentation links are always present, so the response surfaces
-  // an "Other" category rather than the empty "unconfigured" placeholder.
+  // a "More" category rather than the empty "unconfigured" placeholder.
   assert.equal(body.status, 'degraded');
   assert.ok(Array.isArray(body.warnings));
   assert.ok(Array.isArray(body.categories) && body.categories.length >= 1);
   for (const cat of body.categories) {
     assert.ok(Array.isArray(cat.links), `category ${cat.id} must expose a links array`);
   }
-  const other = body.categories.find(c => c.id === 'other');
-  assert.ok(other, 'Other category present from the default static links');
-  assert.deepEqual(other.links.map(l => l.label), ['Support', 'Documentation']);
+  const more = body.categories.find(c => c.id === 'more');
+  assert.ok(more, 'More category present from the default static links');
+  assert.deepEqual(more.links.map(l => l.label), ['Support', 'Documentation']);
   assert.deepEqual(
-    other.links.map(l => l.url),
+    more.links.map(l => l.url),
     ['https://support.glueops.dev', 'https://docs.glueops.dev']
   );
-  // With a non-empty Other category, the empty-state placeholder must NOT appear.
+  // With a non-empty More category, the empty-state placeholder must NOT appear.
   assert.equal(body.categories.some(c => c.id === 'unconfigured'), false);
 });
 

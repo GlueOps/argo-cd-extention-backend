@@ -41,11 +41,13 @@ test('an allowed namespace returns Grafana + Vault categories', async () => {
   const byId = Object.fromEntries(body.categories.map((c) => [c.id, c]));
 
   // Grafana categories exist and, because the workload was inferred (no k8s), are degraded.
-  assert.ok(byId.logs && byId.metrics, 'expected logs and metrics categories');
+  assert.ok(byId.logs && byId.more, 'expected logs and more categories');
   assert.equal(byId.logs.status, 'degraded');
   assert.equal(byId.logs.links.length, 1);
   assert.equal(byId.logs.links[0].label, 'checkout');
-  assert.match(byId.metrics.links[0].url, /var-workload=checkout/);
+  assert.match(byId.more.links.find(l => l.label === 'All metrics').url, /var-workload=checkout/);
+  // Support and Documentation don't depend on the guess.
+  assert.equal(byId.more.status, 'ok');
 
   // Vault category is present, empty (no ExternalSecrets discoverable), with a real count.
   assert.ok(byId['vault-secrets']);
