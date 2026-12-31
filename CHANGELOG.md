@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.0](https://github.com/GlueOps/argo-cd-extention-backend/compare/v0.2.1...v0.3.0) (2026-12-31)
+
+
+### Features
+
+* name the panel's links after what they show ([#88](https://github.com/GlueOps/argo-cd-extention-backend/issues/88)) ([1c21243](https://github.com/GlueOps/argo-cd-extention-backend/commit/1c21243b72bba8315b1be0f10bc318163588cf78))
+
 ## [0.2.1](https://github.com/GlueOps/argo-cd-extention-backend/compare/v0.2.0...v0.2.1) (2026-12-30)
 
 
