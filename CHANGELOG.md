@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.0](https://github.com/GlueOps/argo-cd-extention-backend/compare/v0.3.0...v0.4.0) (2026-12-31)
+
+
+### Features
+
+* open the newest requests from the Traces button ([#90](https://github.com/GlueOps/argo-cd-extention-backend/issues/90)) ([f4c0c36](https://github.com/GlueOps/argo-cd-extention-backend/commit/f4c0c36d9b9c326dc669ad2458389d6a3a33e2cc))
+
 ## [0.3.0](https://github.com/GlueOps/argo-cd-extention-backend/compare/v0.2.1...v0.3.0) (2026-12-31)
 
 
