@@ -20,12 +20,14 @@ const {
   buildGrafanaPodsUrl,
   buildGrafanaRequestsUrl,
   buildGrafanaNamespaceUrl,
+  podNamePattern,
   escapeRegexLiteral
 } = require('../src/server');
 
 // Decoding once keeps the assertions readable: these URLs are almost entirely
 // percent-encoded pipes and regex metacharacters.
 const paramsOf = (url) => new URL(url).searchParams;
+const paneOf = (url) => JSON.parse(paramsOf(url).get('panes')).t;
 
 test('logs link opens the log lines of one workload in one namespace', () => {
   const url = buildGrafanaLogsUrl('nonprod', 'checkout', 'deployment');
@@ -34,6 +36,7 @@ test('logs link opens the log lines of one workload in one namespace', () => {
   assert.equal(p.get('var-ds'), 'P8E80F9AEF21F6940');
   assert.deepEqual(p.getAll('var-filters'), ['service_name|=|checkout', 'k8s_namespace_name|=|nonprod']);
   assert.equal(p.get('from'), 'now-1h');
+  assert.equal(p.get('wrapLogMessage'), 'true');
 });
 
 test('no Grafana link shows more than the last hour', () => {
@@ -47,8 +50,9 @@ test('no Grafana link shows more than the last hour', () => {
   ];
   assert.equal(urls.length, 7);
   for (const url of urls) {
-    assert.equal(paramsOf(url).get('from'), 'now-1h', url);
-    assert.equal(paramsOf(url).get('to'), 'now', url);
+    const p = paramsOf(url);
+    const range = p.has('panes') ? paneOf(url).range : { from: p.get('from'), to: p.get('to') };
+    assert.deepEqual(range, { from: 'now-1h', to: 'now' }, url);
   }
 });
 
@@ -62,24 +66,62 @@ test('logs link cuts the time off Job names exactly like the collector does', ()
   assert.match(buildGrafanaLogsUrl('nonprod', 'report-29412345', 'job'), /\/explore\/service\/report\/logs\?/);
 });
 
-test('metrics link filters by container in BOTH var-filters and var-metrics_filters (Drilldown 2.2.0)', () => {
+test('metrics link filters by namespace and pod name in BOTH var-filters and var-metrics_filters', () => {
   const url = buildGrafanaMetricsUrl('nonprod', 'checkout', 'deployment');
   assert.match(url, /^https:\/\/grafana\.example\.com\/a\/grafana-metricsdrilldown-app\/drilldown\?/);
   const p = paramsOf(url);
   assert.equal(p.get('var-ds'), 'prometheus');
-  // The plugin carries the same container filter in both variables.
-  assert.equal(p.get('var-filters'), 'container|=~|checkout');
-  assert.equal(p.get('var-metrics_filters'), 'container|=~|checkout');
+  const filters = ['namespace|=|nonprod', 'pod|=~|checkout-[4-9bcdf]+-[a-z0-9]{5}'];
+  assert.deepEqual(p.getAll('var-filters'), filters);
+  assert.deepEqual(p.getAll('var-metrics_filters'), filters);
 });
 
-test('traces link targets the Traces Drilldown app filtered by service name', () => {
+test('the pod name pattern fits the pods of its own workload only', () => {
+  const matches = (name, type, pod) => new RegExp(`^(?:${podNamePattern(name, type)})$`).test(pod);
+  assert.ok(matches('web', 'deployment', 'web-7d79746f95-q2jtm'));
+  assert.ok(matches('web', 'statefulset', 'web-12'));
+  assert.ok(matches('web', 'daemonset', 'web-x7k2p'));
+  for (const type of ['deployment', 'statefulset', 'daemonset']) {
+    for (const pod of ['web-api-7d79746f95-q2jtm', 'web-api-0', 'web-db-0', 'web-api-x7k2p', 'web-29978108-nz5xp']) {
+      assert.ok(!matches('web', type, pod), `${type} ${pod}`);
+    }
+  }
+});
+
+test('the pod name pattern fits names that Kubernetes cuts at 58 characters', () => {
+  for (let length = 40; length <= 63; length++) {
+    const name = 'a'.repeat(length);
+    const matches = (type, base) => new RegExp(`^(?:${podNamePattern(name, type)})$`).test(`${base.slice(0, 58)}q2jtm`);
+    assert.ok(matches('deployment', `${name}-7d79746f95-`), `deployment ${length}`);
+    assert.ok(matches('daemonset', `${name}-`), `daemonset ${length}`);
+  }
+});
+
+test('traces link opens the newest requests in Explore, without health checks', () => {
   const url = buildGrafanaTracesUrl('nonprod', 'checkout');
-  assert.match(url, /^https:\/\/grafana\.example\.com\/a\/grafana-exploretraces-app\/explore\?/);
-  const p = paramsOf(url);
-  assert.equal(p.get('var-ds'), 'de7lydl3hl9fkd');
-  assert.equal(p.get('var-filters'), 'resource.service.name|=|checkout');
-  assert.equal(p.get('var-primarySignal'), 'kind=server');
-  assert.equal(p.get('actionView'), 'traceList');
+  assert.match(url, /^https:\/\/grafana\.example\.com\/explore\?/);
+  const pane = paneOf(url);
+  assert.equal(pane.datasource, 'de7lydl3hl9fkd');
+  const [query] = pane.queries;
+  assert.deepEqual(query.datasource, { type: 'tempo', uid: 'de7lydl3hl9fkd' });
+  assert.equal(query.limit, 50);
+  assert.equal(query.tableType, 'traces');
+  assert.equal(query.query, '// Newest requests of checkout, without health checks. Click a Trace ID to open one. ' +
+    'Empty? No requests in this time range, or this app sends no traces.\n' +
+    '{resource.service.name="checkout" && ' +
+    '(resource.service.namespace="nonprod" || resource.service.namespace=nil) && kind=server && ' +
+    '(span.user_agent.original=nil || span.user_agent.original!~"(kube-probe|ELB-HealthChecker|GoogleHC|Prometheus)/.*") && ' +
+    '(span.http.user_agent=nil || span.http.user_agent!~"(kube-probe|ELB-HealthChecker|GoogleHC|Prometheus)/.*")} ' +
+    'with (most_recent=true)');
+});
+
+test('an unknown namespace is left out of the traces query', () => {
+  assert.doesNotMatch(paneOf(buildGrafanaTracesUrl('', 'checkout')).queries[0].query, /namespace/);
+});
+
+test('quotes and backslashes in a name stay inside the TraceQL string', () => {
+  const { query } = paneOf(buildGrafanaTracesUrl('nonprod', 'a"b\\c')).queries[0];
+  assert.ok(query.includes('\n{resource.service.name="a\\"b\\\\c" && '), query);
 });
 
 test('each dashboard link sets only the variables its dashboard declares', () => {
@@ -116,8 +158,7 @@ test('regex metacharacters in a workload name are escaped in the regex-matched m
   assert.equal(escapeRegexLiteral('a.b+c'), 'a\\.b\\+c');
   // Metrics uses `=~` (regex), so a dot must be escaped to not match an arbitrary char.
   const p = paramsOf(buildGrafanaMetricsUrl('nonprod', 'a.b', 'deployment'));
-  assert.equal(p.get('var-filters'), 'container|=~|a\\.b');
-  assert.equal(p.get('var-metrics_filters'), 'container|=~|a\\.b');
+  assert.equal(p.getAll('var-filters')[1], 'pod|=~|a\\.b-[4-9bcdf]+-[a-z0-9]{5}');
 });
 
 test('a literal pipe in an inferred name cannot corrupt the Drilldown field split', () => {
@@ -130,9 +171,5 @@ test('a literal pipe in an inferred name cannot corrupt the Drilldown field spli
 
   const metrics = paramsOf(buildGrafanaMetricsUrl('nonprod', 'my|app', 'deployment'));
   metrics.getAll('var-filters').forEach(f => assert.equal(f.split('|').length, 3));
-  assert.equal(metrics.get('var-filters'), 'container|=~|myapp');
-
-  const traces = paramsOf(buildGrafanaTracesUrl('nonprod', 'my|app'));
-  assert.equal(traces.get('var-filters').split('|').length, 3);
-  assert.equal(traces.get('var-filters'), 'resource.service.name|=|myapp');
+  assert.equal(metrics.getAll('var-filters')[1], 'pod|=~|myapp-[4-9bcdf]+-[a-z0-9]{5}');
 });

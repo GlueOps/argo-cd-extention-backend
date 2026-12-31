@@ -24,12 +24,12 @@ namespace/workload names, so the metrics `var-cluster` is unambiguous.
 Every Grafana link opens the last hour at most: the dashboard and Drilldown links also carry
 `from` and `to`, which the tables leave out.
 
-#### Grafana Drilldown apps
+#### Grafana Drilldown and Explore
 
-Newer Grafana ships Logs/Metrics/Traces **Drilldown** as app plugins, served from
+Newer Grafana ships Logs/Metrics **Drilldown** as app plugins, served from
 `/a/<plugin-id>/...` rather than as classic `/d/<uid>` dashboards. Supplying a
-datasource UID below switches that signal to its Drilldown app; leaving it unset
-keeps the classic dashboard from the table above.
+datasource UID below switches that signal to its Drilldown app, or to **Explore** for
+traces; leaving it unset keeps the classic dashboard from the table above.
 
 Set these via the platform chart's `argocd_extension_backend` values --
 `grafana_loki_ds_uid` / `grafana_prometheus_ds_uid` / `grafana_tempo_ds_uid` /
@@ -40,11 +40,11 @@ OTel monitoring stack has neither the Drilldown plugins nor those dashboards, an
 non-blank default would point it at 404s. Clusters running the stack set them in
 their `overrides.yaml`.
 
-| Signal | Env (default) | Plugin | Workload filter |
+| Signal | Env (default) | Page | Workload filter |
 | --- | --- | --- | --- |
 | Logs | `GRAFANA_LOKI_DS_UID` (unset) | `grafana-lokiexplore-app` | `var-filters=service_name\|=\|<workload>` and `var-filters=k8s_namespace_name\|=\|<ns>`, on `/explore/service/<workload>/logs` |
-| Metrics | `GRAFANA_PROMETHEUS_DS_UID` (unset) | `grafana-metricsdrilldown-app` | `container\|=~\|<workload>` in both `var-filters` and `var-metrics_filters` |
-| Traces | `GRAFANA_TEMPO_DS_UID` (unset) | `grafana-exploretraces-app` | `var-filters=resource.service.name\|=\|<workload>` |
+| Metrics | `GRAFANA_PROMETHEUS_DS_UID` (unset) | `grafana-metricsdrilldown-app` | `namespace\|=\|<ns>` and `pod\|=~\|<pattern for the workload's pod names>` in both `var-filters` and `var-metrics_filters` |
+| Traces | `GRAFANA_TEMPO_DS_UID` (unset) | `/explore` | TraceQL in `panes`: the newest 50 server requests of `<workload>` in `<ns>`, without health checks. Not Traces Drilldown, which can't ask for the newest ones |
 
 These are **datasource** UIDs, not dashboard UIDs, and they default to unset on
 purpose: the plugins only exist on clusters running the OTEL monitoring stack, so

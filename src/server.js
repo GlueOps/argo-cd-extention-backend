@@ -423,8 +423,8 @@ function buildVaultSecretUrl(secretPath) {
   return `${VAULT_BASE_URL}/ui/vault/secrets/secret/show/${encodePathSegments(trimmedPath)}`;
 }
 
-// No Grafana link shows more than the last hour. Without this, a dashboard opens with its own default. Explore links
-// ignore it, but open on the last hour by themselves.
+// No Grafana link shows more than the last hour. Without this, a dashboard opens with its own default. The plain
+// Explore link of buildGrafanaTracesUrl ignores it, but opens on the last hour by itself.
 const LAST_HOUR = { from: 'now-1h', to: 'now' };
 
 // Build a Grafana dashboard URL from a configured "<uid>" or "<uid>/<slug>" path and a set
@@ -494,7 +494,8 @@ function buildGrafanaLogsUrl(namespace, workloadName, workloadType) {
       ...LAST_HOUR,
       timezone: 'browser',
       'var-ds': GRAFANA_LOKI_DS_UID,
-      'var-filters': filters
+      'var-filters': filters,
+      wrapLogMessage: 'true'
     });
   }
   return buildGrafanaDashboardUrl(GRAFANA_LOGS_DASHBOARD, {
@@ -505,22 +506,30 @@ function buildGrafanaLogsUrl(namespace, workloadName, workloadType) {
   });
 }
 
+// Regex for the pod names of a workload. It must not match the pods of a workload whose name starts the same.
+// Kubernetes cuts a generated name to 58 characters and adds 5 random ones, so a long Deployment name can lose the
+// hash and the dash. The hash only has the characters 4-9, b, c, d and f. No "|" or ",": Drilldown splits on them.
+function podNamePattern(workloadName, workloadType) {
+  if (workloadType === 'statefulset') return `${escapeRegexLiteral(workloadName)}-[0-9]+`;
+  const start = escapeRegexLiteral(`${workloadName}-`.slice(0, 58));
+  if (workloadType === 'daemonset') return `${start}[a-z0-9]{5}`;
+  return workloadName.length <= 46 ? `${start}[4-9bcdf]+-[a-z0-9]{5}` : `${start}[4-9bcdf]*-?[a-z0-9]{5}`;
+}
+
 // kube-prometheus-stack "compute resources / workload" dashboard, keyed by namespace,
 // workload type (deployment/statefulset/daemonset) and workload name.
 function buildGrafanaMetricsUrl(namespace, workloadName, workloadType) {
   if (!workloadName) return '';
   if (GRAFANA_PROMETHEUS_DS_UID) {
-    // Metrics Drilldown (2.2.0) keys workloads by the `container` label and carries
-    // the same filter in BOTH var-metrics_filters and var-filters (`<label>|<op>|<value>`),
-    // which is what the plugin's own URLs produce. `=~` so a container whose name
-    // varies slightly from the workload still matches.
-    const containerFilter = `container|=~|${escapeRegexLiteral(stripFilterDelimiter(workloadName))}`;
+    // The plugin's own URLs carry the same filters in both variables.
+    const filters = [`pod|=~|${podNamePattern(stripFilterDelimiter(workloadName), workloadType)}`];
+    if (namespace) filters.unshift(`namespace|=|${stripFilterDelimiter(namespace)}`);
     return buildGrafanaAppUrl('grafana-metricsdrilldown-app', 'drilldown', {
       ...LAST_HOUR,
       timezone: 'browser',
       'var-ds': GRAFANA_PROMETHEUS_DS_UID,
-      'var-metrics_filters': containerFilter,
-      'var-filters': containerFilter,
+      'var-metrics_filters': filters,
+      'var-filters': filters,
       'var-other_metric_filters': '',
       'var-labelsWingman': '(none)',
       'var-metrics-reducer-sort-by': 'default',
@@ -548,28 +557,38 @@ function buildGrafanaMetricsUrl(namespace, workloadName, workloadType) {
   });
 }
 
-// Traces link for a workload. Uses the configured traces dashboard when set; otherwise
-// falls back to the previous Grafana Explore URL so the category is never missing.
+// Requests of health checkers, left out like in the route links of the APM Overview dashboard.
+const HEALTH_CHECKERS = '"(kube-probe|ELB-HealthChecker|GoogleHC|Prometheus)/.*"';
+
+// Traces: the newest requests of a workload in Grafana Explore when the Tempo datasource UID is configured, else the
+// configured traces dashboard, else a plain Explore page. Not Traces Drilldown: it can't ask for the newest traces.
 function buildGrafanaTracesUrl(namespace, workloadName) {
   if (!GRAFANA_BASE_URL || !workloadName) return '';
   if (GRAFANA_TEMPO_DS_UID) {
-    // Traces Drilldown, opened on its list of requests. `kind=server` is the plugin's own
-    // value for "server spans". Its default, root spans only, shows nothing for an app
-    // that is called by another traced app.
-    return buildGrafanaAppUrl('grafana-exploretraces-app', 'explore', {
-      ...LAST_HOUR,
-      timezone: 'browser',
-      'var-ds': GRAFANA_TEMPO_DS_UID,
-      'var-primarySignal': 'kind=server',
-      'var-filters': `resource.service.name|=|${stripFilterDelimiter(workloadName)}`,
-      'var-metric': 'rate',
-      'var-groupBy': 'resource.service.name',
-      'var-spanListColumns': '',
-      'var-latencyThreshold': '',
-      'var-partialLatencyThreshold': '',
-      'var-durationPercentiles': '0.9',
-      actionView: 'traceList'
-    });
+    const conditions = [`resource.service.name=${JSON.stringify(workloadName)}`];
+    if (namespace) conditions.push(`(resource.service.namespace=${JSON.stringify(namespace)} || resource.service.namespace=nil)`);
+    conditions.push('kind=server');
+    for (const field of ['span.user_agent.original', 'span.http.user_agent']) {
+      conditions.push(`(${field}=nil || ${field}!~${HEALTH_CHECKERS})`);
+    }
+    // Explore shows the query above the results and says nothing else when there are none.
+    const comment = `// Newest requests of ${workloadName}, without health checks. Click a Trace ID to open one. ` +
+      'Empty? No requests in this time range, or this app sends no traces.';
+    const panes = {
+      t: {
+        datasource: GRAFANA_TEMPO_DS_UID,
+        queries: [{
+          refId: 'A',
+          datasource: { type: 'tempo', uid: GRAFANA_TEMPO_DS_UID },
+          queryType: 'traceql',
+          query: `${comment}\n{${conditions.join(' && ')}} with (most_recent=true)`,
+          limit: 50,
+          tableType: 'traces'
+        }],
+        range: LAST_HOUR
+      }
+    };
+    return `${GRAFANA_BASE_URL}/explore?${new URLSearchParams({ schemaVersion: '1', orgId: '1', panes: JSON.stringify(panes) })}`;
   }
   if (GRAFANA_TRACES_DASHBOARD) {
     return buildGrafanaDashboardUrl(GRAFANA_TRACES_DASHBOARD, {
@@ -622,7 +641,7 @@ function buildGrafanaNamespaceUrl(namespace) {
 }
 
 // Collapse links that resolve to the identical URL, keeping the first. Two workloads
-// with the same name in different namespaces (traces are keyed on name only) would
+// with the same name in different namespaces (the Requests link has only the name) would
 // otherwise produce byte-identical duplicate menu entries. Matches the vault-secrets category,
 // which already dedupes by URL.
 function dedupeLinksByUrl(links) {
@@ -1481,11 +1500,11 @@ app.get('/api/links', asyncHandler(async (req, res) => {
 
   // The panel shows the categories in this order.
   if (GRAFANA_BASE_URL) {
-    // Without the Application, the namespace is only a guess that could hide the logs.
+    // Without the Application, the namespace is only a guess that could hide everything, so these links leave it out.
     addWorkloadCategory('logs', 'Logs', linksFor(workloads, (w, ns) => buildGrafanaLogsUrl(appObj ? ns : '', w.name, w.type)));
     addWorkloadCategory('pods', 'Pods', linksFor(services, (w, ns) => buildGrafanaPodsUrl(ns, w.name, w.pod)));
     addWorkloadCategory('requests', 'Requests', linksFor(services, w => buildGrafanaRequestsUrl(w.name)));
-    addWorkloadCategory('traces', 'Traces', linksFor(services, (w, ns) => buildGrafanaTracesUrl(ns, w.name)));
+    addWorkloadCategory('traces', 'Traces', linksFor(services, (w, ns) => buildGrafanaTracesUrl(appObj ? ns : '', w.name)));
   }
 
   if (VAULT_BASE_URL) {
@@ -1503,7 +1522,7 @@ app.get('/api/links', asyncHandler(async (req, res) => {
     categories.push({ id: 'deployment-config', label: 'Config', status: 'ok', links: configRepoLinks });
   }
 
-  const metricsLinks = GRAFANA_BASE_URL ? linksFor(services, (w, ns) => buildGrafanaMetricsUrl(ns, w.name, w.type)) : [];
+  const metricsLinks = GRAFANA_BASE_URL ? linksFor(services, (w, ns) => buildGrafanaMetricsUrl(appObj ? ns : '', w.name, w.type)) : [];
   const moreLinks = [
     // Only the Application's own destination: destinationNamespace can be a fallback.
     { url: buildGrafanaNamespaceUrl(trimmedDestNamespace), label: `All apps in ${trimmedDestNamespace}` },
@@ -1710,6 +1729,7 @@ if (require.main === module) {
 }
 
 module.exports = {
+  podNamePattern,
   app,
   start,
   buildUrl,

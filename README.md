@@ -128,7 +128,7 @@ Response contract notes for UI consumers:
 | `GRAFANA_TRACES_DASHBOARD` | — | Traces dashboard; unset ⇒ Grafana Explore fallback. |
 | `GRAFANA_LOKI_DS_UID` | — | Loki datasource UID; set ⇒ logs link to the Grafana **Logs Drilldown** app instead of the classic dashboard. |
 | `GRAFANA_PROMETHEUS_DS_UID` | — | Prometheus datasource UID; set ⇒ metrics link to the **Metrics Drilldown** app. |
-| `GRAFANA_TEMPO_DS_UID` | — | Tempo datasource UID; set ⇒ traces link to the **Traces Drilldown** app. |
+| `GRAFANA_TEMPO_DS_UID` | — | Tempo datasource UID; set ⇒ traces link to the newest requests in Grafana **Explore**. |
 | `GRAFANA_APM_DASHBOARD` | — | APM Overview dashboard UID (**Requests**); unset ⇒ link dropped. |
 | `GRAFANA_K8S_OVERVIEW_DASHBOARD` | — | Kubernetes Overview dashboard UID (**All apps in**, under **More**); unset ⇒ link dropped. |
 | `GRAFANA_K8S_POD_DASHBOARD` | — | Pod Overview dashboard UID (**Pods**); unset ⇒ link dropped. |
